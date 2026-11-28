@@ -80,6 +80,18 @@ func (g *GlobalUserStrategy) UpdateSharedProfile(ctx context.Context, store *db.
 	return err
 }
 
+func (g *GlobalUserStrategy) ZonesOf(ctx context.Context, store *db.Store, userIDs []string) (map[string]string, error) {
+	rows, err := store.ListSharedTimeZones(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	zones := make(map[string]string, len(rows))
+	for _, r := range rows {
+		zones[r.ID] = r.TimeZone
+	}
+	return zones, nil
+}
+
 func (g *GlobalUserStrategy) ListUsers(c *gin.Context, store *db.Store, pagingSql sqlservice.PagingSQL, like pgtype.Text) ([]core.User, error) {
 	// Query via user_tenant_memberships table
 	adminUsers, err := store.ListSharedUsersByRoles(c, repository.ListSharedUsersByRolesParams{

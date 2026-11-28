@@ -439,6 +439,28 @@ func (q *Queries) DeleteSharedUserRow(ctx context.Context, id string) error {
 	return err
 }
 
+const detectSharedTimeZone = `-- name: DetectSharedTimeZone :execrows
+UPDATE core_users
+SET profile = COALESCE(profile, '{}'::jsonb)
+           || jsonb_build_object('timeZone', $1::text, 'timeZoneAutomatic', true)
+WHERE id = $2
+  AND COALESCE((profile->>'timeZoneAutomatic')::boolean, true)
+  AND profile->>'timeZone' IS DISTINCT FROM $1::text
+`
+
+type DetectSharedTimeZoneParams struct {
+	TimeZone string `json:"time_zone"`
+	ID       string `json:"id"`
+}
+
+func (q *Queries) DetectSharedTimeZone(ctx context.Context, arg DetectSharedTimeZoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, detectSharedTimeZone, arg.TimeZone, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findTenantSuccessor = `-- name: FindTenantSuccessor :one
 SELECT utm.user_id
 FROM core_user_tenant_memberships utm
@@ -1108,6 +1130,78 @@ func (q *Queries) ListPendingInvitations(ctx context.Context, userID string) ([]
 			&i.TenantName,
 			&i.Subdomain,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedTimeZones = `-- name: ListSharedTimeZones :many
+SELECT id, (profile->>'timeZone')::text AS time_zone
+FROM core_users
+WHERE id = ANY($1::text[])
+  AND profile->>'timeZone' IS NOT NULL
+`
+
+type ListSharedTimeZonesRow struct {
+	ID       string `json:"id"`
+	TimeZone string `json:"time_zone"`
+}
+
+func (q *Queries) ListSharedTimeZones(ctx context.Context, userIds []string) ([]ListSharedTimeZonesRow, error) {
+	rows, err := q.db.Query(ctx, listSharedTimeZones, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSharedTimeZonesRow{}
+	for rows.Next() {
+		var i ListSharedTimeZonesRow
+		if err := rows.Scan(&i.ID, &i.TimeZone); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedTimeZonesByTenant = `-- name: ListSharedTimeZonesByTenant :many
+SELECT u.id, (u.profile->>'timeZone')::text AS time_zone
+FROM core_users u
+INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
+WHERE utm.tenant_id = $1
+  AND utm.status = 'active'
+  AND u.id = ANY($2::text[])
+  AND u.profile->>'timeZone' IS NOT NULL
+`
+
+type ListSharedTimeZonesByTenantParams struct {
+	TenantID string   `json:"tenant_id"`
+	UserIds  []string `json:"user_ids"`
+}
+
+type ListSharedTimeZonesByTenantRow struct {
+	ID       string `json:"id"`
+	TimeZone string `json:"time_zone"`
+}
+
+func (q *Queries) ListSharedTimeZonesByTenant(ctx context.Context, arg ListSharedTimeZonesByTenantParams) ([]ListSharedTimeZonesByTenantRow, error) {
+	rows, err := q.db.Query(ctx, listSharedTimeZonesByTenant, arg.TenantID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSharedTimeZonesByTenantRow{}
+	for rows.Next() {
+		var i ListSharedTimeZonesByTenantRow
+		if err := rows.Scan(&i.ID, &i.TimeZone); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1823,6 +1917,34 @@ func (q *Queries) ScheduleUserDeletion(ctx context.Context, arg ScheduleUserDele
 	return i, err
 }
 
+const setSharedTimeZone = `-- name: SetSharedTimeZone :one
+UPDATE core_users
+SET profile = COALESCE(profile, '{}'::jsonb)
+           || jsonb_strip_nulls(jsonb_build_object(
+                'timeZone', $1::text, 'timeZoneAutomatic', $2::boolean))
+WHERE id = $3
+RETURNING COALESCE(profile->>'timeZone', '')::text AS time_zone,
+          (profile->>'timeZoneAutomatic')::boolean AS automatic
+`
+
+type SetSharedTimeZoneParams struct {
+	TimeZone  pgtype.Text `json:"time_zone"`
+	Automatic bool        `json:"automatic"`
+	ID        string      `json:"id"`
+}
+
+type SetSharedTimeZoneRow struct {
+	TimeZone  string `json:"time_zone"`
+	Automatic bool   `json:"automatic"`
+}
+
+func (q *Queries) SetSharedTimeZone(ctx context.Context, arg SetSharedTimeZoneParams) (SetSharedTimeZoneRow, error) {
+	row := q.db.QueryRow(ctx, setSharedTimeZone, arg.TimeZone, arg.Automatic, arg.ID)
+	var i SetSharedTimeZoneRow
+	err := row.Scan(&i.TimeZone, &i.Automatic)
+	return i, err
+}
+
 const setUserDeletionDecisions = `-- name: SetUserDeletionDecisions :exec
 UPDATE core_users SET deletion_decisions = $2 WHERE id = $1
 `
@@ -1855,8 +1977,9 @@ func (q *Queries) TouchSharedUserLastSeen(ctx context.Context, id string) error 
 }
 
 const updateSharedProfile = `-- name: UpdateSharedProfile :one
-UPDATE core_users 
-SET profile = $1
+UPDATE core_users
+SET profile = $1 || jsonb_strip_nulls(jsonb_build_object(
+      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic'))
 WHERE core_users.id = $2
 RETURNING id
 `
@@ -1866,6 +1989,8 @@ type UpdateSharedProfileParams struct {
 	ID      string                `json:"id"`
 }
 
+// The time-zone keys are written only by the time-zone queries below: a
+// profile save keeps the stored ones.
 func (q *Queries) UpdateSharedProfile(ctx context.Context, arg UpdateSharedProfileParams) (string, error) {
 	row := q.db.QueryRow(ctx, updateSharedProfile, arg.Profile, arg.ID)
 	var id string

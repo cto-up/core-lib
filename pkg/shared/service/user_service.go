@@ -24,6 +24,12 @@ type UserService interface {
 	InitUserInDatabase(ctx context.Context, tenantId string, userID string) (repository.CoreUser, error)
 	UpdateUserProfileInDatabase(ctx context.Context, tenantId string, userID string, req subentity.UserProfile) error
 
+	// Time zone (office#304)
+	DetectTimeZone(ctx context.Context, userID string, timeZone string) error
+	SetTimeZone(ctx context.Context, userID string, timeZone *string, automatic bool) (core.MeTimeZone, error)
+	// ZonesOf maps each given user with a known time zone to it; users without one are absent.
+	ZonesOf(ctx context.Context, tenantID string, userIDs []string) (map[string]string, error)
+
 	// Retrieval
 	GetFullUserByID(c *gin.Context, authClient auth.AuthClient, tenantID string, id string) (FullUser, error)
 	GetUserByID(c context.Context, id string) (core.User, error)
@@ -92,6 +98,8 @@ func (uh *BaseUserService) GetUserByID(c context.Context, id string) (core.User,
 			PhoneNumber:          &dbUser.Profile.PhoneNumber,
 			Function:             &dbUser.Profile.Function,
 			Company:              &dbUser.Profile.Company,
+			TimeZone:             nonEmpty(dbUser.Profile.TimeZone),
+			TimeZoneAutomatic:    dbUser.Profile.TimeZoneAutomatic,
 		},
 		Roles:     convertToRoleDTOs(dbUser.Roles),
 		CreatedAt: &dbUser.CreatedAt,

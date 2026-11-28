@@ -309,12 +309,24 @@ type UpdateMeProfileJSONBody struct {
 	PictureURL   *string   `json:"pictureURL,omitempty"`
 	Skills       *[]string `json:"skills,omitempty"`
 	SocialMedias *[]string `json:"socialMedias,omitempty"`
-	Title        *string   `json:"title,omitempty"`
+
+	// TimeZone IANA time zone name; set through /api/v1/me/time-zone, ignored by profile saves
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// TimeZoneAutomatic Whether the browser's zone replaces timeZone; absent means automatic
+	TimeZoneAutomatic *bool   `json:"timeZoneAutomatic,omitempty"`
+	Title             *string `json:"title,omitempty"`
 }
 
 // UploadProfilePictureMultipartBody defines parameters for UploadProfilePicture.
 type UploadProfilePictureMultipartBody struct {
 	File *openapi_types.File `json:"file,omitempty"`
+}
+
+// DetectMeTimeZoneJSONBody defines parameters for DetectMeTimeZone.
+type DetectMeTimeZoneJSONBody struct {
+	// TimeZone IANA time zone name, e.g. Europe/Paris
+	TimeZone string `json:"timeZone"`
 }
 
 // ListTranslationsParams defines parameters for ListTranslations.
@@ -647,6 +659,12 @@ type UpdateMeProfileJSONRequestBody UpdateMeProfileJSONBody
 // UploadProfilePictureMultipartRequestBody defines body for UploadProfilePicture for multipart/form-data ContentType.
 type UploadProfilePictureMultipartRequestBody UploadProfilePictureMultipartBody
 
+// UpdateMeTimeZoneJSONRequestBody defines body for UpdateMeTimeZone for application/json ContentType.
+type UpdateMeTimeZoneJSONRequestBody = MeTimeZone
+
+// DetectMeTimeZoneJSONRequestBody defines body for DetectMeTimeZone for application/json ContentType.
+type DetectMeTimeZoneJSONRequestBody DetectMeTimeZoneJSONBody
+
 // UploadTenantBackgroundMultipartRequestBody defines body for UploadTenantBackground for multipart/form-data ContentType.
 type UploadTenantBackgroundMultipartRequestBody = TenantPictureUpload
 
@@ -847,6 +865,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/me/profile/picture)
 	UploadProfilePicture(c *gin.Context)
+
+	// (PUT /api/v1/me/time-zone)
+	UpdateMeTimeZone(c *gin.Context)
+
+	// (POST /api/v1/me/time-zone/detected)
+	DetectMeTimeZone(c *gin.Context)
 	// Initialize settings flow
 	// (POST /api/v1/mfa/settings/init)
 	InitializeSettingsFlow(c *gin.Context)
@@ -2230,6 +2254,32 @@ func (siw *ServerInterfaceWrapper) UploadProfilePicture(c *gin.Context) {
 	}
 
 	siw.Handler.UploadProfilePicture(c)
+}
+
+// UpdateMeTimeZone operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMeTimeZone(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateMeTimeZone(c)
+}
+
+// DetectMeTimeZone operation middleware
+func (siw *ServerInterfaceWrapper) DetectMeTimeZone(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DetectMeTimeZone(c)
 }
 
 // InitializeSettingsFlow operation middleware
@@ -4690,6 +4740,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/me/profile", wrapper.GetMeProfile)
 	router.PUT(options.BaseURL+"/api/v1/me/profile", wrapper.UpdateMeProfile)
 	router.POST(options.BaseURL+"/api/v1/me/profile/picture", wrapper.UploadProfilePicture)
+	router.PUT(options.BaseURL+"/api/v1/me/time-zone", wrapper.UpdateMeTimeZone)
+	router.POST(options.BaseURL+"/api/v1/me/time-zone/detected", wrapper.DetectMeTimeZone)
 	router.POST(options.BaseURL+"/api/v1/mfa/settings/init", wrapper.InitializeSettingsFlow)
 	router.GET(options.BaseURL+"/api/v1/mfa/status", wrapper.GetMFAStatus)
 	router.DELETE(options.BaseURL+"/api/v1/mfa/webauthn", wrapper.DisableWebAuthn)

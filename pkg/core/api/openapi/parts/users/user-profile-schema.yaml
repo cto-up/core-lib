@@ -30,6 +30,14 @@ properties:
     type: string
   company:
     type: string
+  timeZone:
+    type: string
+    readOnly: true
+    description: IANA time zone name; set through /api/v1/me/time-zone, ignored by profile saves
+  timeZoneAutomatic:
+    type: boolean
+    readOnly: true
+    description: Whether the browser's zone replaces timeZone; absent means automatic
   is_reseller:
     type: boolean
     description: Whether the current tenant is a reseller (read-only, derived from auth claims)

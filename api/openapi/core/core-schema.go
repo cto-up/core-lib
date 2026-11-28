@@ -558,6 +558,15 @@ type MFAStatus struct {
 // MFAStatusAal Current Authenticator Assurance Level
 type MFAStatusAal string
 
+// MeTimeZone defines model for MeTimeZone.
+type MeTimeZone struct {
+	// Automatic Whether the zone the browser reports replaces the stored one
+	Automatic bool `json:"automatic"`
+
+	// TimeZone IANA time zone name, e.g. Europe/Paris
+	TimeZone *string `json:"timeZone,omitempty"`
+}
+
 // MemberAccountDeletionRequest defines model for MemberAccountDeletionRequest.
 type MemberAccountDeletionRequest struct {
 	// Reason Why the administrator closes the account. Stored after "closed by an administrator" and shown in the pending-deletions list.
@@ -1095,7 +1104,13 @@ type UserProfileSchema struct {
 	PictureURL   *string   `json:"pictureURL,omitempty"`
 	Skills       *[]string `json:"skills,omitempty"`
 	SocialMedias *[]string `json:"socialMedias,omitempty"`
-	Title        *string   `json:"title,omitempty"`
+
+	// TimeZone IANA time zone name; set through /api/v1/me/time-zone, ignored by profile saves
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// TimeZoneAutomatic Whether the browser's zone replaces timeZone; absent means automatic
+	TimeZoneAutomatic *bool   `json:"timeZoneAutomatic,omitempty"`
+	Title             *string `json:"title,omitempty"`
 }
 
 // InternalServerError defines model for InternalServerError.

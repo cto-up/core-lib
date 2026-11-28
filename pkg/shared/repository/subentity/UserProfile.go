@@ -12,4 +12,6 @@ type UserProfile struct {
 	PhoneNumber          string   `json:"phoneNumber"`
 	Function             string   `json:"function"`
 	Company              string   `json:"company"`
+	TimeZone             string   `json:"timeZone,omitempty"`
+	TimeZoneAutomatic    *bool    `json:"timeZoneAutomatic,omitempty"`
 }

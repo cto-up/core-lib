@@ -132,10 +132,45 @@ FROM new_user
 CROSS JOIN new_membership;
 
 -- name: UpdateSharedProfile :one
-UPDATE core_users 
-SET profile = $1
+-- The time-zone keys are written only by the time-zone queries below: a
+-- profile save keeps the stored ones.
+UPDATE core_users
+SET profile = $1 || jsonb_strip_nulls(jsonb_build_object(
+      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic'))
 WHERE core_users.id = $2
 RETURNING id;
+
+-- name: DetectSharedTimeZone :execrows
+UPDATE core_users
+SET profile = COALESCE(profile, '{}'::jsonb)
+           || jsonb_build_object('timeZone', sqlc.arg(time_zone)::text, 'timeZoneAutomatic', true)
+WHERE id = sqlc.arg(id)
+  AND COALESCE((profile->>'timeZoneAutomatic')::boolean, true)
+  AND profile->>'timeZone' IS DISTINCT FROM sqlc.arg(time_zone)::text;
+
+-- name: SetSharedTimeZone :one
+UPDATE core_users
+SET profile = COALESCE(profile, '{}'::jsonb)
+           || jsonb_strip_nulls(jsonb_build_object(
+                'timeZone', sqlc.narg(time_zone)::text, 'timeZoneAutomatic', sqlc.arg(automatic)::boolean))
+WHERE id = sqlc.arg(id)
+RETURNING COALESCE(profile->>'timeZone', '')::text AS time_zone,
+          (profile->>'timeZoneAutomatic')::boolean AS automatic;
+
+-- name: ListSharedTimeZones :many
+SELECT id, (profile->>'timeZone')::text AS time_zone
+FROM core_users
+WHERE id = ANY(sqlc.arg(user_ids)::text[])
+  AND profile->>'timeZone' IS NOT NULL;
+
+-- name: ListSharedTimeZonesByTenant :many
+SELECT u.id, (u.profile->>'timeZone')::text AS time_zone
+FROM core_users u
+INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
+WHERE utm.tenant_id = sqlc.arg(tenant_id)
+  AND utm.status = 'active'
+  AND u.id = ANY(sqlc.arg(user_ids)::text[])
+  AND u.profile->>'timeZone' IS NOT NULL;
 
 
 -- name: UpdateSharedUser :one

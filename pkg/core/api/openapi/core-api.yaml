@@ -94,6 +94,10 @@ paths:
     $ref: "./parts/users/me/users-me-profile-path.yaml"
   /api/v1/me/profile/picture:
     $ref: "./parts/users/me/users-me-profile-picture-path.yaml"
+  /api/v1/me/time-zone/detected:
+    $ref: "./parts/users/me/users-me-time-zone-detected-path.yaml"
+  /api/v1/me/time-zone:
+    $ref: "./parts/users/me/users-me-time-zone-path.yaml"
   /api/v1/me/feature-licenses:
     $ref: "./parts/users/me/users-me-feature-licenses-path.yaml"
 

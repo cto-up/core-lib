@@ -1,0 +1,27 @@
+put:
+  description: |
+    Sets the user's time zone. automatic false keeps timeZone whatever the
+    browser later reports; automatic true lets detected zones update it again.
+    timeZone may be omitted with automatic true to keep the stored zone.
+  operationId: updateMeTimeZone
+  tags:
+    - me
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: "../../../core-schema.yaml#/components/schemas/MeTimeZone"
+  responses:
+    "200":
+      description: The stored time zone
+      content:
+        application/json:
+          schema:
+            $ref: "../../../core-schema.yaml#/components/schemas/MeTimeZone"
+    "400":
+      description: Not an IANA time zone name, or no zone with automatic false; nothing is written
+      content:
+        application/json:
+          schema:
+            $ref: "../../../core-schema.yaml#/components/schemas/ErrorSchema"

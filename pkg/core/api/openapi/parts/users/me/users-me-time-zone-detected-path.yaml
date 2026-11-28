@@ -1,0 +1,29 @@
+post:
+  description: |
+    Records the time zone the browser reports. Written only while the user's
+    zone is automatic (no zone picked on Me → Profile) and only when it differs
+    from the stored one; otherwise nothing is written. Answers 204 either way.
+  operationId: detectMeTimeZone
+  tags:
+    - me
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required:
+            - timeZone
+          properties:
+            timeZone:
+              type: string
+              description: IANA time zone name, e.g. Europe/Paris
+  responses:
+    "204":
+      description: Recorded, or nothing to record
+    "400":
+      description: Not an IANA time zone name; nothing is written
+      content:
+        application/json:
+          schema:
+            $ref: "../../../core-schema.yaml#/components/schemas/ErrorSchema"

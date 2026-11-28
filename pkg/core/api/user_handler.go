@@ -190,6 +190,9 @@ func (s *UserHandler) UpdateMeProfile(ctx *gin.Context) {
 		return
 	}
 
+	// The zone is written only through /me/time-zone.
+	req.TimeZone, req.TimeZoneAutomatic = "", nil
+
 	err := s.userService.UpdateUserProfileInDatabase(ctx, tenantID, authUserID.(string), req)
 	if err != nil {
 		logger.Err(err).Msg("Error updating user profile in database")
@@ -197,6 +200,58 @@ func (s *UserHandler) UpdateMeProfile(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, req)
+}
+
+// (POST /api/v1/me/time-zone/detected)
+func (s *UserHandler) DetectMeTimeZone(ctx *gin.Context) {
+	userID := ctx.GetString(auth.AUTH_USER_ID)
+	if userID == "" {
+		ctx.JSON(http.StatusBadRequest, "Not Authenticated")
+		return
+	}
+	var req core.DetectMeTimeZoneJSONRequestBody
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+	if err := s.userService.DetectTimeZone(ctx, userID, req.TimeZone); err != nil {
+		timeZoneError(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+// (PUT /api/v1/me/time-zone)
+func (s *UserHandler) UpdateMeTimeZone(ctx *gin.Context) {
+	userID := ctx.GetString(auth.AUTH_USER_ID)
+	if userID == "" {
+		ctx.JSON(http.StatusBadRequest, "Not Authenticated")
+		return
+	}
+	var req core.UpdateMeTimeZoneJSONRequestBody
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+	zone, err := s.userService.SetTimeZone(ctx, userID, req.TimeZone, req.Automatic)
+	if err != nil {
+		timeZoneError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, zone)
+}
+
+func timeZoneError(ctx *gin.Context, err error) {
+	switch {
+	case errors.Is(err, access.ErrInvalidTimeZone), errors.Is(err, access.ErrNoTimeZone):
+		ctx.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+	case errors.Is(err, pgx.ErrNoRows):
+		ctx.JSON(http.StatusNotFound, helpers.ErrorResponse(err))
+	default:
+		logger := util.GetLoggerFromCtx(ctx.Request.Context())
+		logger.Err(err).Msg("Error writing the time zone")
+		ctx.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+	}
 }
 
 func (s *UserHandler) UploadProfilePicture(c *gin.Context) {

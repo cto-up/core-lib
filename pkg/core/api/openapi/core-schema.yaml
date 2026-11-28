@@ -427,6 +427,17 @@ components:
           nullable: true
     UserProfileSchema:
       $ref: "./parts/users/user-profile-schema.yaml"
+    MeTimeZone:
+      type: object
+      required:
+        - automatic
+      properties:
+        timeZone:
+          type: string
+          description: IANA time zone name, e.g. Europe/Paris
+        automatic:
+          type: boolean
+          description: Whether the zone the browser reports replaces the stored one
     UserActionSchema:
       $ref: "./parts/users/user-action-schema.yaml"
 

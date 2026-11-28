@@ -90,6 +90,21 @@ func (g *TenantUserStrategy) UpdateSharedProfile(ctx context.Context, store *db.
 	return err
 }
 
+func (g *TenantUserStrategy) ZonesOf(ctx context.Context, store *db.Store, userIDs []string) (map[string]string, error) {
+	rows, err := store.ListSharedTimeZonesByTenant(ctx, repository.ListSharedTimeZonesByTenantParams{
+		TenantID: g.tenantID,
+		UserIds:  userIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	zones := make(map[string]string, len(rows))
+	for _, r := range rows {
+		zones[r.ID] = r.TimeZone
+	}
+	return zones, nil
+}
+
 func (g *TenantUserStrategy) ListUsers(c *gin.Context, store *db.Store, pagingSql sqlservice.PagingSQL, like pgtype.Text) ([]core.User, error) {
 	// Query via user_tenant_memberships table (all statuses)
 	memberships, err := store.ListSharedUsersByTenantAllStatuses(c, repository.ListSharedUsersByTenantAllStatusesParams{
