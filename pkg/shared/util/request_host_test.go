@@ -7,8 +7,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cto-up/core-lib/pkg/shared/config"
 	"github.com/gin-gonic/gin"
 )
+
+// serving makes domain the deployment's apex for the test.
+func serving(t *testing.T, domain string) {
+	t.Helper()
+	prev := config.Current()
+	next := prev
+	next.Site.Domain = domain
+	config.Set(next)
+	t.Cleanup(func() { config.Set(prev) })
+}
+
+// fromProxy is a request a reverse proxy on the Docker bridge relayed.
+const fromProxy = "172.17.0.1:41234"
 
 func hostRequest(host string, headers map[string]string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -19,11 +33,12 @@ func hostRequest(host string, headers map[string]string) *http.Request {
 	return r
 }
 
-func TestParseHost(t *testing.T) {
+func TestParseSite(t *testing.T) {
 	tests := []struct {
 		name    string
 		host    string
 		headers map[string]string
+		remote  string
 		want    RequestHost
 		baseURL string
 	}{
@@ -90,6 +105,7 @@ func TestParseHost(t *testing.T) {
 			name:    "first hop of X-Forwarded-Proto sets the scheme",
 			host:    "acme.example.com",
 			headers: map[string]string{"X-Forwarded-Proto": "https, http"},
+			remote:  fromProxy,
 			want: RequestHost{Scheme: "https", Subdomain: "acme", Domain: "example.com", TLD: "com",
 				Hostname: "acme.example.com"},
 			baseURL: "https://example.com",
@@ -106,12 +122,16 @@ func TestParseHost(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseHost(hostRequest(tt.host, tt.headers))
+			r := hostRequest(tt.host, tt.headers)
+			if tt.remote != "" {
+				r.RemoteAddr = tt.remote
+			}
+			got, err := parseSite(r)
 			if err != nil {
-				t.Fatalf("ParseHost: %v", err)
+				t.Fatalf("parseSite: %v", err)
 			}
 			if got != tt.want {
-				t.Errorf("ParseHost = %+v, want %+v", got, tt.want)
+				t.Errorf("parseSite = %+v, want %+v", got, tt.want)
 			}
 			if b := got.BaseURL(); b != tt.baseURL {
 				t.Errorf("BaseURL = %q, want %q", b, tt.baseURL)
@@ -149,9 +169,73 @@ func TestParseHostRefusesWhatNamesNoSite(t *testing.T) {
 	}
 }
 
+func TestParseHostServesOnlyTheDeploymentsSites(t *testing.T) {
+	serving(t, "example.com")
+	for _, tt := range []struct {
+		host   string
+		origin string
+		served bool
+	}{
+		{"example.com", "", true},
+		{"acme.example.com", "", true},
+		{"api.example.com", "https://acme.example.com", true},
+		{"localhost:7001", "", true},
+		{"acme.ctoup.localhost:5173", "", true},
+		{"127.0.0.1:7001", "", true},
+		{"[::1]:7001", "", true},
+		// office#273: the forged Origin of a non-browser client.
+		{"api.example.com", "http://acme.not-ours.example", false},
+		{"acme.not-ours.example", "", false},
+		{"notexample.com", "", false},
+		{"example.com.evil.net", "", false},
+		{"192.168.1.10", "", false},
+	} {
+		h := map[string]string{}
+		if tt.origin != "" {
+			h["Origin"] = tt.origin
+		}
+		_, err := ParseHost(hostRequest(tt.host, h))
+		if tt.served && err != nil {
+			t.Errorf("host %q origin %q: refused: %v", tt.host, tt.origin, err)
+		}
+		if !tt.served && !errors.Is(err, ErrForeignHost) {
+			t.Errorf("host %q origin %q: err = %v, want ErrForeignHost", tt.host, tt.origin, err)
+		}
+	}
+}
+
+func TestParseHostWithNoDomainServesOnlyLoopback(t *testing.T) {
+	serving(t, "")
+	if _, err := ParseHost(hostRequest("localhost:7001", nil)); err != nil {
+		t.Errorf("localhost refused: %v", err)
+	}
+	if _, err := ParseHost(hostRequest("acme.example.com", nil)); !errors.Is(err, ErrForeignHost) {
+		t.Errorf("acme.example.com: err = %v, want ErrForeignHost", err)
+	}
+}
+
+func TestXForwardedProtoIsReadOnlyFromATrustedProxy(t *testing.T) {
+	serving(t, "example.com")
+	for remote, want := range map[string]string{
+		fromProxy:           "https",
+		"10.0.0.7:5000":     "https",
+		"203.0.113.9:40000": "http",
+		"":                  "http",
+	} {
+		r := hostRequest("acme.example.com", map[string]string{"X-Forwarded-Proto": "https"})
+		r.RemoteAddr = remote
+		h, err := ParseHost(r)
+		if err != nil || h.Scheme != want {
+			t.Errorf("from %q: scheme %q (%v), want %q", remote, h.Scheme, err, want)
+		}
+	}
+}
+
 func TestGinWrappersAgreeWithParseHost(t *testing.T) {
+	serving(t, "example.co.uk")
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = hostRequest("acme.office.example.co.uk:7001", map[string]string{"X-Forwarded-Proto": "https"})
+	c.Request.RemoteAddr = fromProxy
 
 	if u, err := GetHost(c); err != nil || u.String() != "https://acme.office.example.co.uk:7001" {
 		t.Errorf("GetHost = %v, %v", u, err)
@@ -185,6 +269,8 @@ func TestGinWrappersAgreeWithParseHost(t *testing.T) {
 		"localhost:5173":        "http://localhost:5173",
 	} {
 		c.Request = hostRequest(host, nil)
+		hostname, _, _ := strings.Cut(host, ":")
+		serving(t, hostname)
 		if info, _ := GetDomainInfo(c); info.BaseURL != base {
 			t.Errorf("DomainInfo.BaseURL for %s = %q, want %q", host, info.BaseURL, base)
 		}

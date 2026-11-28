@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/cto-up/core-lib/pkg/shared/config"
 	utils "github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,11 @@ import (
 // itself so it needs no database.
 func TestInfrastructureSubdomainsAreTenantless(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	prev := config.Current()
+	next := prev
+	next.Site.Domain = "example.com"
+	config.Set(next)
+	t.Cleanup(func() { config.Set(prev) })
 
 	tenantless := IsInfrastructureSubdomain
 

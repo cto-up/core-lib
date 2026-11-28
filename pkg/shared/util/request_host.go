@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/cto-up/core-lib/pkg/shared/config"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/net/publicsuffix"
 )
@@ -35,6 +36,11 @@ type DomainInfo struct {
 	BaseURL   string
 }
 
+// ErrForeignHost is a request whose Origin or Host names a site this
+// deployment does not serve: no tenant is resolved and no link is built from
+// it, whatever a client puts in those headers (office#273).
+var ErrForeignHost = errors.New("request host is not served by this deployment")
+
 var (
 	errNoHost      = errors.New("invalid hostname in URL")
 	errNoRequest   = errors.New("no HTTP request on the context")
@@ -43,8 +49,36 @@ var (
 
 // ParseHost reads the request's site once. The Origin header wins when
 // present (scheme included); otherwise the Host header is used, with the
-// scheme taken from X-Forwarded-Proto and defaulting to http.
+// scheme taken from X-Forwarded-Proto when a trusted proxy sent it, and http
+// otherwise. A site outside the deployment's domain (config.Domain) and its
+// subdomains is ErrForeignHost; loopback names are always served, for local
+// development and the process's own tools.
 func ParseHost(r *http.Request) (RequestHost, error) {
+	h, err := parseSite(r)
+	if err != nil {
+		return RequestHost{}, err
+	}
+	if !servedHere(h.Hostname, config.Domain()) {
+		return RequestHost{}, fmt.Errorf("%w: %q", ErrForeignHost, h.Hostname)
+	}
+	return h, nil
+}
+
+// servedHere is true for the deployment's apex, any name under it, and a
+// loopback name ("localhost", "*.localhost", a loopback address).
+func servedHere(hostname, domain string) bool {
+	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(hostname); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	domain = strings.ToLower(domain)
+	return domain != "" && (hostname == domain || strings.HasSuffix(hostname, "."+domain))
+}
+
+// parseSite is ParseHost without the check that the site is ours.
+func parseSite(r *http.Request) (RequestHost, error) {
 	if r == nil {
 		return RequestHost{}, errNoRequest
 	}
@@ -96,7 +130,39 @@ func siteOf(r *http.Request) (scheme, authority string, err error) {
 	if authority == "" {
 		return "", "", errNoHost
 	}
-	return forwardedScheme(r.Header.Get("X-Forwarded-Proto")), authority, nil
+	switch {
+	case r.TLS != nil:
+		return "https", authority, nil
+	case fromTrustedProxy(r.RemoteAddr):
+		return forwardedScheme(r.Header.Get("X-Forwarded-Proto")), authority, nil
+	}
+	return "http", authority, nil
+}
+
+// fromTrustedProxy is true when the peer is one of config.TrustedProxies:
+// only a proxy we run may tell us the scheme the client used.
+func fromTrustedProxy(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	proxies, err := config.TrustedProxies()
+	if err != nil {
+		return false
+	}
+	for _, p := range proxies {
+		if _, n, err := net.ParseCIDR(p); err == nil && n.Contains(ip) {
+			return true
+		}
+		if pip := net.ParseIP(p); pip != nil && pip.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // forwardedScheme takes the first hop of X-Forwarded-Proto ("https, http"

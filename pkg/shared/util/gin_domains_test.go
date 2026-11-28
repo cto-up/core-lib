@@ -56,6 +56,7 @@ func TestGetSubdomain(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest("GET", "http://"+test.host, nil)
 			c.Request.Header.Set("Host", test.host)
+			serving(t, c.Request.URL.Hostname())
 
 			subdomain, err := GetSubdomain(c)
 			if err != nil {
@@ -91,6 +92,7 @@ func TestGetDomain(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest("GET", "http://"+test.host, nil)
 			c.Request.Header.Set("Host", test.host)
+			serving(t, c.Request.URL.Hostname())
 
 			domain, err := GetDomain(c)
 			if err != nil {
@@ -120,6 +122,7 @@ func TestGetDomainInfo(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest("GET", "http://"+test.host, nil)
 			c.Request.Header.Set("Host", test.host)
+			serving(t, c.Request.URL.Hostname())
 
 			domainInfo, err := GetDomainInfo(c)
 			if err != nil {

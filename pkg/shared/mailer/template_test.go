@@ -2,10 +2,12 @@ package mailer_test
 
 import (
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/cto-up/core-lib/pkg/shared/config"
 	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -63,6 +65,7 @@ func TestGetTemplate(t *testing.T) {
 			// Create a test request with the specified origin
 			req := httptest.NewRequest("GET", "/", nil)
 			req.Header.Set("Origin", tt.origin)
+			servingOrigin(t, tt.origin)
 
 			// Create a test context
 			w := httptest.NewRecorder()
@@ -99,6 +102,7 @@ func TestRenderDomainTemplateContactEmail(t *testing.T) {
 	} {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.Header.Set("Origin", origin)
+		servingOrigin(t, origin)
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = req
 
@@ -119,4 +123,19 @@ func TestRenderTemplateForDomain(t *testing.T) {
 		assert.NoError(t, err, domain)
 		assert.Equal(t, want, body, domain)
 	}
+}
+
+// servingOrigin makes the origin's host the deployment's domain, as each
+// case is a deployment of its own.
+func servingOrigin(t *testing.T, origin string) {
+	t.Helper()
+	u, err := url.Parse(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := config.Current()
+	next := prev
+	next.Site.Domain = u.Hostname()
+	config.Set(next)
+	t.Cleanup(func() { config.Set(prev) })
 }
