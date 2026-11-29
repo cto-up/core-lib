@@ -2,6 +2,7 @@ package service
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 	"github.com/gin-gonic/gin"
@@ -66,5 +67,19 @@ func promoteQueryToken(c *gin.Context) {
 	}
 	if token := c.Query("token"); token != "" {
 		c.Request.Header.Set("X-Session-Token", token)
+		// The request log records the URL; the token must not be in it.
+		q := c.Request.URL.Query()
+		q.Del("token")
+		c.Request.URL.RawQuery = q.Encode()
+	}
+}
+
+// promoteUpgradeQueryToken is promoteQueryToken for the HTTP auth middleware,
+// limited to WebSocket upgrades (office#59): the mobile app's WebView cannot
+// set a header on an upgrade to an /api route, while any other request can, so
+// a plain link carrying ?token= never authenticates.
+func promoteUpgradeQueryToken(c *gin.Context) {
+	if strings.EqualFold(c.GetHeader("Upgrade"), "websocket") {
+		promoteQueryToken(c)
 	}
 }
