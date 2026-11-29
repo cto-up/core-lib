@@ -91,6 +91,7 @@ func identify(uh *UserHandler, tenantID, email string) int {
 		strings.NewReader(`{"email":"`+email+`"}`))
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Request.Header.Set("Origin", "http://"+tenantID+".ctoup.localhost:5173")
+	c.Request.Host = tenantID + ".ctoup.localhost:5173"
 	c.Set(auth.AUTH_TENANT_ID_KEY, tenantID)
 	uh.IdentifyUser(c)
 	return w.Code

@@ -292,3 +292,40 @@ func TestIsAdminSubdomain(t *testing.T) {
 		}
 	}
 }
+
+// office#322: a native app's bundled frontend sends Origin capacitor://localhost
+// (iOS) or https://localhost (Android). Neither names the site the app called,
+// so the tenant comes from Host. Local dev, where Host is itself loopback,
+// keeps resolving from Origin.
+func TestNativeAppOriginResolvesFromHost(t *testing.T) {
+	serving(t, "example.com")
+	for _, tt := range []struct {
+		name, host, origin, wantSub string
+		wantForeign                 bool
+	}{
+		{"iOS app", "acme.example.com", "capacitor://localhost", "acme", false},
+		{"Android app", "acme.example.com", "https://localhost", "acme", false},
+		{"ionic scheme", "acme.example.com", "ionic://localhost", "acme", false},
+		{"loopback origin with a port", "beta.example.com", "http://acme.localhost:5173", "beta", false},
+		{"loopback IP origin", "beta.example.com", "http://127.0.0.1:5173", "beta", false},
+		{"native origin cannot widen what is served", "evil.test", "capacitor://localhost", "", true},
+		{"local dev keeps the Origin", "localhost:7001", "http://acme.ctoup.localhost:5173", "acme", false},
+		{"browser on the deployment keeps the Origin", "api.example.com", "https://acme.example.com", "acme", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h, err := ParseHost(hostRequest(tt.host, map[string]string{"Origin": tt.origin}))
+			if tt.wantForeign {
+				if !errors.Is(err, ErrForeignHost) {
+					t.Fatalf("err = %v, want ErrForeignHost", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if h.Subdomain != tt.wantSub {
+				t.Errorf("subdomain = %q, want %q", h.Subdomain, tt.wantSub)
+			}
+		})
+	}
+}

@@ -60,3 +60,28 @@ func TestInfrastructureSubdomainsAreTenantless(t *testing.T) {
 			"%s (subdomain %q): %s", tc.host, sub, tc.why)
 	}
 }
+
+// office#322: the mobile app's bundled frontend calls https://<tenant>.<domain>
+// with Origin capacitor://localhost (iOS) or https://localhost (Android); the
+// middleware must look up that tenant, not the empty subdomain of "localhost".
+func TestNativeAppCallResolvesTheCalledTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	prev := config.Current()
+	next := prev
+	next.Site.Domain = "example.com"
+	config.Set(next)
+	t.Cleanup(func() { config.Set(prev) })
+
+	for _, origin := range []string{"capacitor://localhost", "https://localhost"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/users/me", nil)
+		req.Host = "acme.example.com"
+		req.Header.Set("Origin", origin)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = req
+
+		sub, err := utils.GetSubdomain(c)
+		require.NoError(t, err, origin)
+		require.Equal(t, "acme", sub, origin)
+		require.False(t, IsInfrastructureSubdomain(sub), origin)
+	}
+}

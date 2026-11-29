@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cto-up/core-lib/pkg/shared/config"
@@ -102,6 +103,7 @@ func TestRenderDomainTemplateContactEmail(t *testing.T) {
 	} {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.Header.Set("Origin", origin)
+		req.Host = strings.TrimPrefix(origin, "https://")
 		servingOrigin(t, origin)
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = req

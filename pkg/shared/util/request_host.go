@@ -67,10 +67,7 @@ func ParseHost(r *http.Request) (RequestHost, error) {
 // servedHere is true for the deployment's apex, any name under it, and a
 // loopback name ("localhost", "*.localhost", a loopback address).
 func servedHere(hostname, domain string) bool {
-	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
-		return true
-	}
-	if ip := net.ParseIP(hostname); ip != nil && ip.IsLoopback() {
+	if isLoopbackName(hostname) {
 		return true
 	}
 	domain = strings.ToLower(domain)
@@ -121,12 +118,11 @@ func siteOf(r *http.Request) (scheme, authority string, err error) {
 		if perr != nil || u.Host == "" || u.Scheme == "" {
 			return "", "", errNoHost
 		}
-		return strings.ToLower(u.Scheme), u.Host, nil
+		if namesTheSite(u, requestAuthority(r)) {
+			return strings.ToLower(u.Scheme), u.Host, nil
+		}
 	}
-	authority = r.Host
-	if authority == "" && r.URL != nil {
-		authority = r.URL.Host
-	}
+	authority = requestAuthority(r)
 	if authority == "" {
 		return "", "", errNoHost
 	}
@@ -137,6 +133,39 @@ func siteOf(r *http.Request) (scheme, authority string, err error) {
 		return forwardedScheme(r.Header.Get("X-Forwarded-Proto")), authority, nil
 	}
 	return "http", authority, nil
+}
+
+func requestAuthority(r *http.Request) string {
+	if r.Host == "" && r.URL != nil {
+		return r.URL.Host
+	}
+	return r.Host
+}
+
+// namesTheSite reports whether an Origin names the site a request is for
+// (office#322). A native app's bundled frontend sends capacitor://localhost
+// (iOS) or https://localhost (Android): a non-web scheme, or a loopback name
+// while the request went to a real host, names the device, not the site, so
+// the site comes from Host. Local dev, whose Host is loopback too, keeps the
+// Origin.
+func namesTheSite(origin *url.URL, requestAuthority string) bool {
+	if s := strings.ToLower(origin.Scheme); s != "http" && s != "https" {
+		return false
+	}
+	if !isLoopbackName(origin.Hostname()) {
+		return true
+	}
+	host, _, err := splitAuthority(requestAuthority)
+	return err != nil || isLoopbackName(host)
+}
+
+// isLoopbackName is "localhost", "*.localhost" or a loopback address.
+func isLoopbackName(hostname string) bool {
+	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(hostname)
+	return ip != nil && ip.IsLoopback()
 }
 
 // fromTrustedProxy is true when the peer is one of config.TrustedProxies:
