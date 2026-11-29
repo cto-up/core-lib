@@ -129,6 +129,33 @@ func (h *TenantMembershipHandler) invitationCaller(c *gin.Context) (string, stri
 	return token.UID, tenantID, true
 }
 
+// ListMyTenantsAnyHost implements core.ServerInterface.
+// (GET /public-api/v1/me/tenants)
+//
+// The caller's memberships on a host with no tenant (office#59): a mobile app
+// signs in before it has a workspace. The session is verified here, as in
+// AcceptInvitation, and only that identity's memberships are returned.
+func (h *TenantMembershipHandler) ListMyTenantsAnyHost(c *gin.Context) {
+	cred, ok := auth.ExtractSessionCredential(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("no session")))
+		return
+	}
+	token, err := h.authProvider.GetAuthClient().VerifyIDToken(c.Request.Context(), cred.Value)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("invalid session")))
+		return
+	}
+	memberships, err := h.membershipService.GetUserTenants(c.Request.Context(), token.UID)
+	if err != nil {
+		logger := util.GetLoggerFromCtx(c.Request.Context())
+		logger.Err(err).Msg("Failed to get user tenants")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	c.JSON(http.StatusOK, memberships)
+}
+
 // ListUserTenants returns all tenants the current user belongs to
 // GET /api/v1/users/me/tenants
 func (h *TenantMembershipHandler) ListUserTenants(c *gin.Context) {

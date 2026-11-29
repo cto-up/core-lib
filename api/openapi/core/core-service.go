@@ -1012,6 +1012,9 @@ type ServerInterface interface {
 	// Decline the invitation to the tenant of the current host
 	// (POST /public-api/v1/invitations/reject)
 	RejectInvitation(c *gin.Context)
+	// The caller's workspaces, on any host
+	// (GET /public-api/v1/me/tenants)
+	ListMyTenantsAnyHost(c *gin.Context)
 
 	// (POST /public-api/v1/password-reset-request)
 	ResetPasswordRequest(c *gin.Context)
@@ -3376,6 +3379,19 @@ func (siw *ServerInterfaceWrapper) RejectInvitation(c *gin.Context) {
 	siw.Handler.RejectInvitation(c)
 }
 
+// ListMyTenantsAnyHost operation middleware
+func (siw *ServerInterfaceWrapper) ListMyTenantsAnyHost(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListMyTenantsAnyHost(c)
+}
+
 // ResetPasswordRequest operation middleware
 func (siw *ServerInterfaceWrapper) ResetPasswordRequest(c *gin.Context) {
 
@@ -4789,6 +4805,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/public-api/v1/health", wrapper.GetHealthCheck)
 	router.POST(options.BaseURL+"/public-api/v1/invitations/accept", wrapper.AcceptInvitation)
 	router.POST(options.BaseURL+"/public-api/v1/invitations/reject", wrapper.RejectInvitation)
+	router.GET(options.BaseURL+"/public-api/v1/me/tenants", wrapper.ListMyTenantsAnyHost)
 	router.POST(options.BaseURL+"/public-api/v1/password-reset-request", wrapper.ResetPasswordRequest)
 	router.POST(options.BaseURL+"/public-api/v1/sign-up", wrapper.Signup)
 	router.GET(options.BaseURL+"/public-api/v1/tenant", wrapper.GetPublicTenant)

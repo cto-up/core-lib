@@ -1,0 +1,27 @@
+get:
+  summary: The caller's workspaces, on any host
+  description: >
+    The memberships of the signed-in caller, read on a host with no tenant
+    (office#59). A mobile app signs in before it has a workspace, so it has no
+    tenant host to call /api/v1/users/me/tenants on, and the auth middleware
+    refuses a member on a tenant-less host. Outside the middleware, like
+    /public-api/v1/invitations/accept: the handler verifies the Kratos session
+    itself and returns only that identity's memberships.
+  operationId: listMyTenantsAnyHost
+  tags:
+    - auth
+  responses:
+    "200":
+      description: Memberships
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: "../../core-schema.yaml#/components/schemas/TenantMembership"
+    "401":
+      description: No valid session
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/ErrorSchema"

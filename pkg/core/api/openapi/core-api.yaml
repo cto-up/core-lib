@@ -37,6 +37,9 @@ paths:
   # no membership claim yet — so, like social/complete, outside the middleware.
   /public-api/v1/invitations/accept:
     $ref: "./parts/auth/invitation-accept-path.yaml"
+  # The mobile app's workspace picker, before it has a tenant host (office#59).
+  /public-api/v1/me/tenants:
+    $ref: "./parts/auth/me-tenants-any-host-path.yaml"
   /public-api/v1/invitations/reject:
     $ref: "./parts/auth/invitation-reject-path.yaml"
   # users (api token not allowed)
