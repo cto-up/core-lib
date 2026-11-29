@@ -114,7 +114,7 @@ func (h *TenantMembershipHandler) invitationCaller(c *gin.Context) (string, stri
 		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("no session")))
 		return "", "", false
 	}
-	token, err := h.authProvider.GetAuthClient().VerifyIDToken(c.Request.Context(), cred.Value)
+	token, err := h.authProvider.GetAuthClient().VerifySessionCredential(c.Request.Context(), cred)
 	if err != nil {
 		logger.Warn().Err(err).Msg("Invitation: session verification failed")
 		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("invalid session")))
@@ -141,7 +141,7 @@ func (h *TenantMembershipHandler) ListMyTenantsAnyHost(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("no session")))
 		return
 	}
-	token, err := h.authProvider.GetAuthClient().VerifyIDToken(c.Request.Context(), cred.Value)
+	token, err := h.authProvider.GetAuthClient().VerifySessionCredential(c.Request.Context(), cred)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("invalid session")))
 		return
