@@ -15,6 +15,8 @@ package mailer
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -176,6 +178,7 @@ func Compose(ctx context.Context, a Account, m Message) (*mail.Msg, error) {
 	} else if err := msg.From(a.From); err != nil {
 		return nil, fmt.Errorf("the from address %q is not valid", a.From)
 	}
+	setMessageID(msg, a.From)
 
 	if len(m.To) == 0 {
 		return nil, fmt.Errorf("there is no recipient — the To field resolved to nothing")
@@ -343,6 +346,15 @@ func AddressList(s string) []string {
 	return out
 }
 
+// setMessageID puts the Message-ID on the sender's domain. go-mail's default
+// uses the host name, a container id in production, which spam filters score.
+func setMessageID(msg *mail.Msg, from string) {
+	domain := strings.TrimRight(from[strings.LastIndex(from, "@")+1:], "> ")
+	random := make([]byte, 16)
+	_, _ = rand.Read(random)
+	msg.SetMessageIDWithValue(hex.EncodeToString(random) + "@" + domain)
+}
+
 // Elements whose content is never text a reader sees. Go's regexp has no
 // backreferences, hence one pattern per element.
 var invisibleElements = []*regexp.Regexp{
@@ -351,12 +363,35 @@ var invisibleElements = []*regexp.Regexp{
 	regexp.MustCompile(`(?is)<script\b.*?</script\s*>`),
 }
 
+var lineBreak = regexp.MustCompile(`(?i)<br\s*/?>`)
+
+var anchor = regexp.MustCompile(`(?is)<a\b[^>]*?\bhref\s*=\s*"([^"]*)"[^>]*>(.*?)</a\s*>`)
+
+// linkTargets writes each link as "text (target)", or the target alone when
+// the text already is it.
+func linkTargets(s string) string {
+	return anchor.ReplaceAllStringFunc(s, func(a string) string {
+		m := anchor.FindStringSubmatch(a)
+		target := strings.TrimPrefix(html.UnescapeString(strings.TrimSpace(m[1])), "mailto:")
+		text := strings.TrimSpace(html.UnescapeString(stripMarkup(m[2])))
+		if text == "" || text == target {
+			return html.EscapeString(target)
+		}
+		return m[2] + " (" + html.EscapeString(target) + ")"
+	})
+}
+
 // StripTags produces the plain-text alternative. It is deliberately crude — it
 // is a fallback for a client that cannot render HTML at all, not a renderer.
 func StripTags(s string) string {
 	for _, re := range invisibleElements {
 		s = re.ReplaceAllString(s, "")
 	}
+	s = lineBreak.ReplaceAllString(s, "\n")
+	return collapseBlankLines(html.UnescapeString(stripMarkup(linkTargets(s))))
+}
+
+func stripMarkup(s string) string {
 	var b strings.Builder
 	depth := 0
 	for _, r := range s {
@@ -369,7 +404,7 @@ func StripTags(s string) string {
 			b.WriteRune(r)
 		}
 	}
-	return collapseBlankLines(html.UnescapeString(b.String()))
+	return b.String()
 }
 
 // collapseBlankLines trims each line and keeps at most one blank line in a row,

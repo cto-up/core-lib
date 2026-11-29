@@ -168,6 +168,31 @@ func TestHTMLIsThePreferredAlternative(t *testing.T) {
 	}
 }
 
+// go-mail's default Message-ID ends in the host name, a container id in
+// production, and rspamd scores MID_RHS_NOT_FQDN on it.
+func TestMessageIDIsOnTheSenderDomain(t *testing.T) {
+	body := compose(t, mailer.Message{Kind: "test", To: []string{"to@example.com"}, Subject: "Hi", Body: "Hi"})
+	var id string
+	for _, line := range strings.Split(body, "\r\n") {
+		if strings.HasPrefix(line, "Message-ID: ") {
+			id = strings.TrimPrefix(line, "Message-ID: ")
+		}
+	}
+	if !strings.HasPrefix(id, "<") || !strings.HasSuffix(id, "@example.com>") || len(id) < len("<x@example.com>")+10 {
+		t.Errorf("want <random@example.com>, got %q", id)
+	}
+
+	a := account()
+	a.From = "404 Ville <noreply@404ville.test>"
+	msg, err := mailer.Compose(context.Background(), a, mailer.Message{Kind: "test", To: []string{"to@example.com"}, Subject: "Hi", Body: "Hi"})
+	if err != nil {
+		t.Fatalf("compose: %v", err)
+	}
+	if got := msg.GetMessageID(); !strings.HasSuffix(got, "@404ville.test>") {
+		t.Errorf("a From with a display name: got %q", got)
+	}
+}
+
 // Over the ceiling fails while nothing has been sent, and before a single byte
 // is read: the alternative is a 552 from the remote after the connection is
 // open and part of the message has gone.
@@ -292,6 +317,24 @@ func TestStripTagsDropsHeadStyleAndScript(t *testing.T) {
 	want := "404 Ville\n\nReset your password & sign in"
 	if got := mailer.StripTags(in); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A link's target stays in the plain text, so a reader without HTML can still
+// follow it, and both parts carry the same links (rspamd's URI_COUNT_ODD).
+func TestStripTagsKeepsLinkTargets(t *testing.T) {
+	cases := map[string]string{
+		`<a href="https://x.test/r?a=1&amp;b=2" class="btn">Reset <b>it</b></a>`: "Reset it (https://x.test/r?a=1&b=2)",
+		`<a href="https://x.test/r">https://x.test/r</a>`:                        "https://x.test/r",
+		`<a href="mailto:help@x.test">help@x.test</a>`:                           "help@x.test",
+		`<a href="mailto:help@x.test">Write to us</a>`:                           "Write to us (help@x.test)",
+		`<a name="top">Top</a>`:                                                  "Top",
+		`Copy this link:<br />https://x.test/r`:                                  "Copy this link:\nhttps://x.test/r",
+	}
+	for in, want := range cases {
+		if got := mailer.StripTags(in); got != want {
+			t.Errorf("StripTags(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
