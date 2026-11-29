@@ -96,4 +96,4 @@ make release VERSION=v1.0.0 NOTES="Description of changes"
 
 ## License
 
-Distributed under the **MIT License**.
+Distributed under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)). A commercial licence is available from CTO Up.
