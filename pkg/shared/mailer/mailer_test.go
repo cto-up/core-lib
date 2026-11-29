@@ -156,6 +156,18 @@ func TestHTMLCarriesAPlainAlternative(t *testing.T) {
 	}
 }
 
+// RFC 2046 §5.1.4: the last alternative is the preferred one, so the HTML goes
+// last or a conforming client (Infomaniak's webmail) shows the plain text.
+func TestHTMLIsThePreferredAlternative(t *testing.T) {
+	body := compose(t, mailer.Message{Kind: "test",
+		To: []string{"to@example.com"}, Subject: "Hi", Body: "<p>Bonjour</p>", HTML: true,
+	})
+	plain, html := strings.Index(body, "Content-Type: text/plain"), strings.Index(body, "Content-Type: text/html")
+	if plain < 0 || html < 0 || plain > html {
+		t.Errorf("want text/plain before text/html, got plain at %d, html at %d", plain, html)
+	}
+}
+
 // Over the ceiling fails while nothing has been sent, and before a single byte
 // is read: the alternative is a 552 from the remote after the connection is
 // open and part of the message has gone.
@@ -254,6 +266,32 @@ func TestAddressListDropsEmptyEntries(t *testing.T) {
 func TestStripTags(t *testing.T) {
 	if got := mailer.StripTags("<p>Bonjour <b>Marc</b></p>"); got != "Bonjour Marc" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// A template's <head> carries its <title> and <style>: neither is text a reader
+// should see, and a body that is mostly CSS reads as spam.
+func TestStripTagsDropsHeadStyleAndScript(t *testing.T) {
+	in := `<!doctype html>
+<html>
+  <head>
+    <title>Password Reset</title>
+    <style>
+      body { color: #222; }
+    </style>
+  </head>
+  <body>
+    <style>.btn { color: red; }</style>
+    <script>track()</script>
+    <h1>404 Ville</h1>
+
+
+    <p>Reset&nbsp;your password &amp; sign in</p>
+  </body>
+</html>`
+	want := "404 Ville\n\nReset your password & sign in"
+	if got := mailer.StripTags(in); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

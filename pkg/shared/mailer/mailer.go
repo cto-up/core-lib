@@ -17,7 +17,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/wneessen/go-mail"
@@ -206,9 +208,10 @@ func Compose(ctx context.Context, a Account, m Message) (*mail.Msg, error) {
 
 	msg.Subject(m.Subject)
 	if m.HTML {
-		msg.SetBodyString(mail.TypeTextHTML, m.Body)
-		// A client that cannot render HTML would otherwise show nothing.
-		msg.AddAlternativeString(mail.TypeTextPlain, StripTags(m.Body))
+		// A client that cannot render HTML would otherwise show nothing. The HTML
+		// comes last: RFC 2046 makes the last alternative the preferred one.
+		msg.SetBodyString(mail.TypeTextPlain, StripTags(m.Body))
+		msg.AddAlternativeString(mail.TypeTextHTML, m.Body)
 	} else {
 		msg.SetBodyString(mail.TypeTextPlain, m.Body)
 	}
@@ -340,9 +343,20 @@ func AddressList(s string) []string {
 	return out
 }
 
+// Elements whose content is never text a reader sees. Go's regexp has no
+// backreferences, hence one pattern per element.
+var invisibleElements = []*regexp.Regexp{
+	regexp.MustCompile(`(?is)<head\b.*?</head\s*>`),
+	regexp.MustCompile(`(?is)<style\b.*?</style\s*>`),
+	regexp.MustCompile(`(?is)<script\b.*?</script\s*>`),
+}
+
 // StripTags produces the plain-text alternative. It is deliberately crude — it
 // is a fallback for a client that cannot render HTML at all, not a renderer.
 func StripTags(s string) string {
+	for _, re := range invisibleElements {
+		s = re.ReplaceAllString(s, "")
+	}
 	var b strings.Builder
 	depth := 0
 	for _, r := range s {
@@ -355,7 +369,21 @@ func StripTags(s string) string {
 			b.WriteRune(r)
 		}
 	}
-	return strings.TrimSpace(b.String())
+	return collapseBlankLines(html.UnescapeString(b.String()))
+}
+
+// collapseBlankLines trims each line and keeps at most one blank line in a row,
+// so a template's indentation does not become the text's.
+func collapseBlankLines(s string) string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" && (len(out) == 0 || out[len(out)-1] == "") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 func CredString(m map[string]any, key string) string {
