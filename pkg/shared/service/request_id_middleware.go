@@ -85,7 +85,8 @@ func RequestIDMiddleware() gin.HandlerFunc {
 		//
 		// `route` is the gin route TEMPLATE, added so a LogQL query can group by
 		// endpoint. `url` is kept alongside it because the raw path (and query)
-		// is what you actually want when reading one slow request — but it must
+		// is what you actually want when reading one slow request (credentials
+		// redacted by RedactURL) — but it must
 		// never be promoted to a Loki LABEL, for the same cardinality reason
 		// that `route` exists.
 		//
@@ -100,7 +101,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 		summaryLogger.Info().
 			Str("method", c.Request.Method).
 			Str("route", route).
-			Str("url", c.Request.URL.String()).
+			Str("url", RedactURL(c.Request.URL)).
 			Int("status", c.Writer.Status()).
 			Float64("duration_ms", float64(duration.Microseconds())/1000.0).
 			Dur("duration", duration).

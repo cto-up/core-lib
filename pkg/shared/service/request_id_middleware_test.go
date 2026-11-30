@@ -38,6 +38,7 @@ func oapiWrapper(mws []gin.HandlerFunc, h gin.HandlerFunc) gin.HandlerFunc {
 type accessLine struct {
 	Status   int     `json:"status"`
 	Route    string  `json:"route"`
+	URL      string  `json:"url"`
 	Duration float64 `json:"duration_ms"`
 	TenantID string  `json:"tenant_id"`
 	UserID   string  `json:"user_id"`
@@ -196,5 +197,29 @@ func TestAccessLogSkipsInfraPaths(t *testing.T) {
 
 			assert.NotContains(t, buf.String(), "Request handled")
 		})
+	}
+}
+
+// Capability links carry their credential in the path and recovery or
+// verification links in the query; the access log ships to Loki, where anyone
+// reading logs could replay them (hub#784). The rest of the URL stays readable.
+func TestAccessLogRedactsCredentialsInTheURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := map[string]string{
+		"/public-api/v1/agent/external/approvals/PATHSECRET1":    "/public-api/v1/agent/external/approvals/:token",
+		"/public-api/v1/agent/external/forms/PATHSECRET2/submit": "/public-api/v1/agent/external/forms/:token/submit",
+		"/self-service/recovery?flow=f1&token=QSECRET3":          "/self-service/recovery?flow=f1&token=[redacted]",
+		"/verify?code=QSECRET4&return_to=%2Fhome":                "/verify?code=[redacted]&return_to=%2Fhome",
+		"/api/v1/boards/42?limit=5":                              "/api/v1/boards/42?limit=5",
+	}
+	for raw, want := range cases {
+		line := captureAccessLog(t, func() {
+			r := gin.New()
+			r.Use(RequestIDMiddleware())
+			r.NoRoute(func(c *gin.Context) { c.Status(http.StatusNotFound) })
+			r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, raw, nil))
+		})
+		assert.Equal(t, want, line.URL, raw)
+		assert.NotContains(t, line.URL, "SECRET", raw)
 	}
 }
