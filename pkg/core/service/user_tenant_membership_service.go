@@ -38,8 +38,8 @@ const (
 
 var (
 	ErrUserNotFound      = errors.New("no platform user with that email")
-	ErrAlreadyMember     = errors.New("already an active member of this workspace")
-	ErrNoInvitation      = errors.New("no pending invitation for this workspace")
+	ErrAlreadyMember     = errors.New("already an active member of this organization")
+	ErrNoInvitation      = errors.New("no pending invitation for this organization")
 	ErrNotMember         = sharedservice.ErrNotTenantMember
 	ErrInvitationExpired = errors.New("this invitation has expired")
 )
