@@ -1009,18 +1009,20 @@ func (k *KratosAuthProvider) GetSessionAALInfo(c *gin.Context) (*auth.AALInfo, e
 		}
 	}
 	// Check 'Age' of the MFA method
-	isRecent := false
+	isRecent, secondFactorRecent := false, false
 	if (availableAAL == "aal2") && (currentAAL == "aal2") {
 		// Verify if the MFA method used was recent enough (e.g., within 15 minutes)
 		maxAge := 15 * time.Minute
 
 		for _, method := range session.AuthenticationMethods {
-			if method.Method != nil &&
-				method.CompletedAt != nil &&
-				(*method.Method == "totp" || *method.Method == "webauthn") &&
-				time.Since(*method.CompletedAt) < maxAge {
-				isRecent = true
-				break
+			if method.Method == nil || method.CompletedAt == nil || time.Since(*method.CompletedAt) >= maxAge {
+				continue
+			}
+			switch *method.Method {
+			case "totp", "webauthn":
+				isRecent, secondFactorRecent = true, true
+			case "lookup_secret":
+				secondFactorRecent = true
 			}
 		}
 	}
@@ -1030,6 +1032,8 @@ func (k *KratosAuthProvider) GetSessionAALInfo(c *gin.Context) (*auth.AALInfo, e
 		Available:    availableAAL,
 		CanUpgrade:   availableAAL == "aal2" && currentAAL == "aal1",
 		IsAAL2Recent: isRecent,
+
+		SecondFactorRecent: secondFactorRecent,
 	}
 
 	// Cache in context

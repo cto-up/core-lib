@@ -18,6 +18,9 @@ type AALInfo struct {
 	Available    string // Highest AAL user can achieve (aal1 or aal2)
 	CanUpgrade   bool   // True if user has MFA configured but not verified in session
 	IsAAL2Recent bool   // True if user recently verified AAL2 (used for grace periods)
+	// SecondFactorRecent is IsAAL2Recent with a recovery code counted too: what
+	// someone who lost their key or phone has left to prove who they are.
+	SecondFactorRecent bool
 }
 
 // GetAALInfo retrieves the AAL information from context
