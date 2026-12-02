@@ -40,7 +40,7 @@ func (o *userOps) assignRole(c *gin.Context, scope TenantScope, userID string, r
 	}
 	if err := o.userService.AssignRole(c, client, target.id, userID, role); err != nil {
 		logger.Err(err).Msg("Failed to assign role to user")
-		c.Status(http.StatusInternalServerError)
+		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -59,7 +59,7 @@ func (o *userOps) unassignRole(c *gin.Context, scope TenantScope, userID string,
 	}
 	if err := o.userService.UnassignRole(c, client, target.id, userID, role); err != nil {
 		logger.Err(err).Msg("Failed to unassign role")
-		c.Status(http.StatusInternalServerError)
+		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)

@@ -40,6 +40,7 @@ var (
 	ErrUserNotFound      = errors.New("no platform user with that email")
 	ErrAlreadyMember     = errors.New("already an active member of this workspace")
 	ErrNoInvitation      = errors.New("no pending invitation for this workspace")
+	ErrNotMember         = sharedservice.ErrNotTenantMember
 	ErrInvitationExpired = errors.New("this invitation has expired")
 )
 
@@ -244,12 +245,7 @@ func (s *UserTenantMembershipService) AcceptInvitation(ctx context.Context, user
 	// active membership without this claim is an accepted invitation that still
 	// 401s on every request — which is exactly what this flow did before.
 	if s.authProvider != nil {
-		claims := map[string]interface{}{
-			"tenant_memberships": map[string]interface{}{
-				"tenant_id": tenantID,
-				"roles":     m.Roles,
-			},
-		}
+		claims := sharedservice.TenantMembershipClaims(tenantID, m.Roles)
 		if err := s.authProvider.GetAuthClient().SetCustomUserClaims(ctx, userID, claims); err != nil {
 			return fmt.Errorf("membership accepted but the identity claim was not written: %w", err)
 		}
@@ -280,20 +276,55 @@ func (s *UserTenantMembershipService) ListMembers(ctx context.Context, tenantID 
 }
 
 // UpdateMemberRoles changes what a member may do in this workspace.
+//
+// The identity is written before the row is committed, so a refusal there
+// leaves both as they were. An unanswered invitation changes its row only: the
+// claim is what grants access, and nobody has accepted yet.
 func (s *UserTenantMembershipService) UpdateMemberRoles(ctx context.Context, tenantID, userID string, roles []core.Role) error {
 	if len(roles) == 0 {
 		return errors.New("at least one role is required")
 	}
-	_, err := s.store.UpdateUserTenantMembershipRoles(ctx, repository.UpdateUserTenantMembershipRolesParams{
-		UserID: userID, TenantID: tenantID, Roles: rolesToStrings(roles),
+	return s.changeMembership(ctx, func(qtx *repository.Queries, identity auth.AuthClient) error {
+		m, err := qtx.UpdateUserTenantMembershipRoles(ctx, repository.UpdateUserTenantMembershipRolesParams{
+			UserID: userID, TenantID: tenantID, Roles: rolesToStrings(roles),
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotMember
+		}
+		if err != nil {
+			return err
+		}
+		switch m.Status {
+		case StatusActive:
+			return identity.SetCustomUserClaims(ctx, userID, sharedservice.TenantMembershipClaims(tenantID, m.Roles))
+		case StatusPending:
+			return nil
+		default:
+			return ErrNotMember
+		}
 	})
-	return err
 }
 
-// RemoveMember revokes membership outright.
+// RemoveMember revokes membership outright. The claim is removed even when the
+// row is already gone: it, not the row, is what still lets the person in.
 func (s *UserTenantMembershipService) RemoveMember(ctx context.Context, tenantID, userID string) error {
-	return s.store.RemoveSharedUserFromTenant(ctx, repository.RemoveSharedUserFromTenantParams{
-		UserID: userID, TenantID: tenantID,
+	return s.changeMembership(ctx, func(qtx *repository.Queries, identity auth.AuthClient) error {
+		if err := qtx.RemoveSharedUserFromTenant(ctx, repository.RemoveSharedUserFromTenantParams{
+			UserID: userID, TenantID: tenantID,
+		}); err != nil {
+			return err
+		}
+		return identity.RemoveTenantMembershipClaim(ctx, userID, tenantID)
+	})
+}
+
+// changeMembership commits the row only once the identity took the change.
+func (s *UserTenantMembershipService) changeMembership(ctx context.Context, change func(*repository.Queries, auth.AuthClient) error) error {
+	if s.authProvider == nil {
+		return errors.New("membership cannot change without an identity provider")
+	}
+	return pgx.BeginFunc(ctx, s.store.ConnPool, func(tx pgx.Tx) error {
+		return change(s.store.Queries.WithTx(tx), s.authProvider.GetAuthClient())
 	})
 }
 

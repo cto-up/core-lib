@@ -38,7 +38,7 @@ func NewTenantMembershipHandler(
 // expired invitation, a seat limit — so they must not arrive as an opaque 500.
 func membershipErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, service.ErrUserNotFound):
+	case errors.Is(err, service.ErrUserNotFound), errors.Is(err, service.ErrNotMember):
 		return http.StatusNotFound
 	case errors.Is(err, service.ErrAlreadyMember):
 		return http.StatusConflict

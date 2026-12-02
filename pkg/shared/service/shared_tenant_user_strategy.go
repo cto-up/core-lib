@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/core/db"
@@ -10,8 +11,21 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/repository/subentity"
 	sqlservice "github.com/cto-up/core-lib/pkg/shared/sql"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// ErrNotTenantMember answers a role change on someone who is not an active
+// member of the tenant.
+var ErrNotTenantMember = errors.New("not an active member of this tenant")
+
+// TenantMembershipClaims is the claim that gives a person these roles in a
+// tenant. It replaces their previous roles there and leaves other tenants alone.
+func TenantMembershipClaims(tenantID string, roles []string) map[string]interface{} {
+	return map[string]interface{}{
+		auth.AUTH_TENANT_MEMBERSHIPS: map[string]interface{}{"tenant_id": tenantID, "roles": roles},
+	}
+}
 
 // TenantUserStrategy handles operations for tenant users
 type TenantUserStrategy struct {
@@ -136,64 +150,43 @@ func (g *TenantUserStrategy) ListUsers(c *gin.Context, store *db.Store, pagingSq
 	return users, nil
 }
 
+// AssignRole grants a role to an active member, on the membership row and on
+// the identity, which is the one access is decided from.
 func (g *TenantUserStrategy) AssignRole(qtx *repository.Queries, c *gin.Context, authClient auth.AuthClient, tenantId string, userID string, role core.Role) error {
-	err := auth.HasRightsForRole(c, role)
-	if err != nil {
+	if err := auth.HasRightsForRole(c, role); err != nil {
 		return err
 	}
-
-	_, err = qtx.AssignRoleWithRowsAffected(c, repository.AssignRoleWithRowsAffectedParams{
-		UserID:   userID,
-		RoleName: string(role),
-		TenantID: tenantId,
+	m, err := qtx.AddRoleToUserTenantMembership(c, repository.AddRoleToUserTenantMembershipParams{
+		UserID: userID, TenantID: tenantId, Role: string(role),
 	})
-	if err != nil {
-		return err
-	}
-
-	// Lookup the user associated with the specified uid.
-	user, err := authClient.GetUser(c, userID)
-	if err != nil {
-		return err
-	}
-
-	var claims map[string]interface{}
-	if user.CustomClaims == nil {
-		claims = map[string]interface{}{}
-	} else {
-		claims = user.CustomClaims
-	}
-
-	claims[string(role)] = true
-	err = authClient.SetCustomUserClaims(c.Request.Context(), userID, claims)
-	if err != nil {
-		return err
-	}
-	return nil
+	return writeMemberRoles(c, qtx, authClient, tenantId, userID, m, err)
 }
 
+// UnAssignRole takes a role from an active member, on both sides as AssignRole.
 func (g *TenantUserStrategy) UnAssignRole(qtx *repository.Queries, c *gin.Context, authClient auth.AuthClient, tenantId string, userID string, role core.Role) error {
-	err := auth.HasRightsForRole(c, role)
-	if err != nil {
+	if err := auth.HasRightsForRole(c, role); err != nil {
 		return err
 	}
-
-	_, err = qtx.UnassignRoleWithRowsAffected(c, repository.UnassignRoleWithRowsAffectedParams{
-		UserID:   userID,
-		RoleName: string(role),
-		TenantID: tenantId,
+	m, err := qtx.RemoveRoleFromUserTenantMembership(c, repository.RemoveRoleFromUserTenantMembershipParams{
+		UserID: userID, TenantID: tenantId, Role: string(role),
 	})
+	return writeMemberRoles(c, qtx, authClient, tenantId, userID, m, err)
+}
+
+// writeMemberRoles puts the changed membership's roles on the identity. No
+// changed row means the roles were already right, or there is no membership;
+// the former is still written, since the identity may have missed it.
+func writeMemberRoles(ctx context.Context, qtx *repository.Queries, authClient auth.AuthClient, tenantID, userID string, m repository.CoreUserTenantMembership, err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		m, err = qtx.GetSharedUserTenantMembership(ctx, repository.GetSharedUserTenantMembershipParams{
+			UserID: userID, TenantID: tenantID,
+		})
+	}
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && m.Status != "active") {
+		return ErrNotTenantMember
+	}
 	if err != nil {
 		return err
 	}
-
-	// Lookup the user associated with the specified uid.
-	user, err := authClient.GetUser(c, userID)
-	if err != nil {
-		return err
-	}
-
-	claims := user.CustomClaims
-	claims[string(role)] = false
-	return authClient.SetCustomUserClaims(c.Request.Context(), userID, claims)
+	return authClient.SetCustomUserClaims(ctx, userID, TenantMembershipClaims(tenantID, m.Roles))
 }
