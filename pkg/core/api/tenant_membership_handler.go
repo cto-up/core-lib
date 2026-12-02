@@ -13,6 +13,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 )
 
 type TenantMembershipHandler struct {
@@ -247,13 +248,51 @@ func (h *TenantMembershipHandler) RejectTenantInvitation(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// managedTenant is the tenant the path names, when the caller may manage its
+// members (office#421). These routes sit outside the path gate of the auth
+// middleware, so this is the only check: an administrator acts on the tenant of
+// their session, a global ADMIN or SUPER_ADMIN on any. An API token manages no
+// users, as on /api/v1/users.
+func (h *TenantMembershipHandler) managedTenant(c *gin.Context) (string, bool) {
+	tenantID := c.Param("tenantId")
+	_, isAPIToken := c.Get("api_token")
+	isGlobal := auth.IsSuperAdmin(c) || auth.IsAdmin(c)
+	isOwn := tenantID != "" && tenantID == c.GetString(auth.AUTH_TENANT_ID_KEY)
+	if isAPIToken || !(isGlobal || (isOwn && auth.HasAdminPrivileges(c))) {
+		logger := util.GetLoggerFromCtx(c.Request.Context())
+		logger.Warn().Str("tenant_id", tenantID).Msg("Refused: caller may not manage this tenant's members")
+		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("not allowed to manage the members of this tenant"))
+		return "", false
+	}
+	return tenantID, true
+}
+
+// mayActOnMember refuses a target who holds a role the caller could not grant.
+func (h *TenantMembershipHandler) mayActOnMember(c *gin.Context, tenantID, userID string) bool {
+	m, err := h.store.GetSharedUserTenantMembership(c, repository.GetSharedUserTenantMembershipParams{
+		UserID: userID, TenantID: tenantID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true
+	}
+	if err != nil {
+		logCtxErr(c, err).Str("tenant_id", tenantID).Msg("Failed to read the member's roles")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return false
+	}
+	if err := auth.HasRightsForRoles(c, toRoles(m.Roles)); err != nil {
+		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
+		return false
+	}
+	return true
+}
+
 // ListTenantMembers returns all members of a tenant (requires ADMIN role)
 // GET /api/v1/tenants/{tenantId}/members
 func (h *TenantMembershipHandler) ListTenantMembers(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
-	tenantID := c.Param("tenantId")
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id is required"})
+	tenantID, ok := h.managedTenant(c)
+	if !ok {
 		return
 	}
 
@@ -273,9 +312,8 @@ func (h *TenantMembershipHandler) ListTenantMembers(c *gin.Context) {
 // POST /api/v1/tenants/{tenantId}/members
 func (h *TenantMembershipHandler) InviteUserToTenant(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
-	tenantID := c.Param("tenantId")
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id is required"})
+	tenantID, ok := h.managedTenant(c)
+	if !ok {
 		return
 	}
 
@@ -287,7 +325,7 @@ func (h *TenantMembershipHandler) InviteUserToTenant(c *gin.Context) {
 
 	var req struct {
 		Email string   `json:"email" binding:"required,email"`
-		Roles []string `json:"roles" binding:"required,min=1,dive,oneof=USER ADMIN CUSTOMER_ADMIN"`
+		Roles []string `json:"roles" binding:"required,min=1,dive,oneof=USER CUSTOMER_ADMIN"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -327,16 +365,14 @@ type invitationResponse struct {
 // PATCH /api/v1/tenants/{tenantId}/members/{userId}
 func (h *TenantMembershipHandler) UpdateMemberRole(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
-	tenantID := c.Param("tenantId")
-	userID := c.Param("userId")
-
-	if tenantID == "" || userID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and user_id are required"})
+	tenantID, ok := h.managedTenant(c)
+	if !ok {
 		return
 	}
+	userID := c.Param("userId")
 
 	var req struct {
-		Role string `json:"role" binding:"required,oneof=USER ADMIN CUSTOMER_ADMIN"`
+		Role string `json:"role" binding:"required,oneof=USER CUSTOMER_ADMIN"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -344,6 +380,9 @@ func (h *TenantMembershipHandler) UpdateMemberRole(c *gin.Context) {
 		return
 	}
 
+	if !h.mayActOnMember(c, tenantID, userID) {
+		return
+	}
 	if err := h.membershipService.UpdateMemberRoles(c.Request.Context(), tenantID, userID, toRoles([]string{req.Role})); err != nil {
 		logger.Err(err).Str("tenant_id", tenantID).Msg("Failed to update member role")
 		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
@@ -357,14 +396,19 @@ func (h *TenantMembershipHandler) UpdateMemberRole(c *gin.Context) {
 // DELETE /api/v1/tenants/{tenantId}/members/{userId}
 func (h *TenantMembershipHandler) RemoveMemberFromTenant(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
-	tenantID := c.Param("tenantId")
-	userID := c.Param("userId")
-
-	if tenantID == "" || userID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and user_id are required"})
+	tenantID, ok := h.managedTenant(c)
+	if !ok {
 		return
 	}
+	userID := c.Param("userId")
 
+	if userID == c.GetString(auth.AUTH_USER_ID) {
+		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("Cannot remove self from tenant"))
+		return
+	}
+	if !h.mayActOnMember(c, tenantID, userID) {
+		return
+	}
 	if err := h.membershipService.RemoveMember(c.Request.Context(), tenantID, userID); err != nil {
 		logger.Err(err).Str("tenant_id", tenantID).Msg("Failed to remove member")
 		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
