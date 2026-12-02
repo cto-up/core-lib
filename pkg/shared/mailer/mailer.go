@@ -124,10 +124,22 @@ type Message struct {
 	Body        string
 	HTML        bool
 	Attachments []Attachment
+	// Calendar is an iCalendar object sent as the last alternative of the
+	// body, with its method (RFC 6047 §2.4). A calendar app reads an
+	// invitation, an update or a cancellation from that part; a .ics that is
+	// only attached is a file to open.
+	Calendar *Calendar
 	// Headers are written verbatim, after the ones the message builds itself.
 	// A name or value carrying CR or LF is refused: it would let the value
 	// write headers of its own.
 	Headers map[string]string
+}
+
+// Calendar is an iCalendar object and its iTIP method (REQUEST, CANCEL…),
+// which must be the METHOD written in ICS.
+type Calendar struct {
+	Method string
+	ICS    []byte
 }
 
 // Origin is the run a message was sent from, when there is one.
@@ -219,11 +231,21 @@ func Compose(ctx context.Context, a Account, m Message) (*mail.Msg, error) {
 		msg.SetBodyString(mail.TypeTextPlain, m.Body)
 	}
 
+	if c := m.Calendar; c != nil {
+		if !calendarMethod.MatchString(c.Method) {
+			return nil, fmt.Errorf("the calendar method %q is not valid", c.Method)
+		}
+		msg.AddAlternativeString(mail.ContentType("text/calendar; method="+c.Method), string(c.ICS))
+	}
+
 	if err := attach(ctx, msg, m.Attachments); err != nil {
 		return nil, err
 	}
 	return msg, nil
 }
+
+// calendarMethod keeps the method a bare token: it is written in a header.
+var calendarMethod = regexp.MustCompile(`^[A-Z]+$`)
 
 // validHeader refuses a field name outside RFC 5322's printable set or a value
 // with a line break in it.
