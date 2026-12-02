@@ -1013,7 +1013,7 @@ func (k *KratosAuthProvider) GetSessionAALInfo(c *gin.Context) (*auth.AALInfo, e
 		availableAAL = "aal2"
 	}
 	// Check 'Age' of the MFA method
-	isRecent, secondFactorRecent := false, false
+	isRecent := false
 	if (availableAAL == "aal2") && (currentAAL == "aal2") {
 		// Verify if the MFA method used was recent enough (e.g., within 15 minutes)
 		maxAge := 15 * time.Minute
@@ -1022,11 +1022,11 @@ func (k *KratosAuthProvider) GetSessionAALInfo(c *gin.Context) (*auth.AALInfo, e
 			if method.Method == nil || method.CompletedAt == nil || time.Since(*method.CompletedAt) >= maxAge {
 				continue
 			}
+			// A recovery code is all that is left to someone who lost their key or
+			// phone; Kratos counts it as a full second factor too.
 			switch *method.Method {
-			case "totp", "webauthn":
-				isRecent, secondFactorRecent = true, true
-			case "lookup_secret":
-				secondFactorRecent = true
+			case "totp", "webauthn", "lookup_secret":
+				isRecent = true
 			}
 		}
 	}
@@ -1036,8 +1036,6 @@ func (k *KratosAuthProvider) GetSessionAALInfo(c *gin.Context) (*auth.AALInfo, e
 		Available:    availableAAL,
 		CanUpgrade:   availableAAL == "aal2" && currentAAL == "aal1",
 		IsAAL2Recent: isRecent,
-
-		SecondFactorRecent: secondFactorRecent,
 	}
 
 	// Cache in context

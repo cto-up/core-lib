@@ -151,7 +151,7 @@ func requireRecentSecondFactor(c *gin.Context, provider *kratos.KratosAuthProvid
 		c.JSON(status, helpers.ErrorResponse(err))
 		return false
 	}
-	if info.Available != "aal2" || (info.Current == "aal2" && info.SecondFactorRecent) {
+	if info.Available != "aal2" || (info.Current == "aal2" && info.IsAAL2Recent) {
 		return true
 	}
 	c.JSON(http.StatusForbidden, auth.NewAuthError(
