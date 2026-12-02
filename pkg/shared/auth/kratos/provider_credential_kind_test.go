@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/cto-up/core-lib/pkg/shared/auth"
@@ -116,6 +117,11 @@ func TestVerifyIDTokenStillSendsACookie(t *testing.T) {
 func providerRecordingHeaders(t *testing.T, got *http.Header) *KratosAuthProvider {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/admin/identities/") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"u1","schema_id":"default","schema_url":"x","traits":{},"credentials":{}}`))
+			return
+		}
 		if r.URL.Path != "/sessions/whoami" {
 			w.WriteHeader(http.StatusNotFound)
 			return

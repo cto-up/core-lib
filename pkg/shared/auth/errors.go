@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 
 	ory "github.com/ory/kratos-client-go"
 	"github.com/rs/zerolog/log"
@@ -51,6 +52,12 @@ func IsUnavailable(err error) bool {
 		return false
 	}
 	return authErr.Code == "unknown-error" || authErr.Status >= 500
+}
+
+// IsUnauthorized reports whether the provider refused the credential itself.
+func IsUnauthorized(err error) bool {
+	var authErr *AuthError
+	return errors.As(err, &authErr) && (authErr.Code == ErrorCodeUnauthorized || authErr.Status == http.StatusUnauthorized)
 }
 
 func IsEmailAlreadyExists(err error) bool {

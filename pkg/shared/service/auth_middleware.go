@@ -321,6 +321,14 @@ func (am *AuthMiddleware) checkAALRequirements(c *gin.Context) bool {
 		aalInfo, err := kratosProvider.GetSessionAALInfo(c)
 		if err != nil {
 			log.Err(err).Msg("Failed to get AAL info")
+			status := http.StatusServiceUnavailable
+			if auth.IsUnauthorized(err) {
+				status = http.StatusUnauthorized
+			}
+			c.JSON(status, gin.H{
+				"status":  status,
+				"message": http.StatusText(status),
+			})
 			return false
 		}
 

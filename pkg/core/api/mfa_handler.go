@@ -144,7 +144,11 @@ func requireRecentSecondFactor(c *gin.Context, provider *kratos.KratosAuthProvid
 	if err != nil {
 		logger := util.GetLoggerFromCtx(c.Request.Context())
 		logger.Err(err).Msg("Failed to get AAL info")
-		c.JSON(http.StatusServiceUnavailable, helpers.ErrorResponse(err))
+		status := http.StatusServiceUnavailable
+		if auth.IsUnauthorized(err) {
+			status = http.StatusUnauthorized
+		}
+		c.JSON(status, helpers.ErrorResponse(err))
 		return false
 	}
 	if info.Available != "aal2" || (info.Current == "aal2" && info.SecondFactorRecent) {

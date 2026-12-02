@@ -998,15 +998,19 @@ func (k *KratosAuthProvider) GetSessionAALInfo(c *gin.Context) (*auth.AALInfo, e
 	identityID := session.Identity.Id
 	adminCtx := context.Background()
 
-	identity, adminResp, err := k.adminClient.IdentityAPI.GetIdentity(adminCtx, identityID).
+	identity, _, err := k.adminClient.IdentityAPI.GetIdentity(adminCtx, identityID).
 		IncludeCredential([]string{"totp", "webauthn", "lookup_secret"}).
 		Execute()
+	if err != nil {
+		// Unknown second factors are not "none": that would let a password-only
+		// session through every AAL gate for as long as Kratos fails.
+		logger.Err(err).Str("identity_id", identityID).Msg("Failed to read the identity's second factors")
+		return nil, auth.ConvertKratosError(err)
+	}
 
 	availableAAL := "aal1"
-	if err == nil && adminResp.StatusCode == 200 && identity.Credentials != nil {
-		if hasAnyMFAConfigured(*identity.Credentials) {
-			availableAAL = "aal2"
-		}
+	if identity.Credentials != nil && hasAnyMFAConfigured(*identity.Credentials) {
+		availableAAL = "aal2"
 	}
 	// Check 'Age' of the MFA method
 	isRecent, secondFactorRecent := false, false
@@ -1058,7 +1062,10 @@ func (k *KratosAuthProvider) GetMFAStatus(c *gin.Context) (MFAStatus, error) {
 	aalInfo, err := k.GetSessionAALInfo(c)
 	if err != nil {
 		logger.Err(err).Msg("Failed to get AAL info")
-		return MFAStatus{}, auth.NewAuthError(auth.ErrorCodeUnauthorized, "Not authenticated")
+		if auth.IsUnauthorized(err) {
+			return MFAStatus{}, auth.NewAuthError(auth.ErrorCodeUnauthorized, "Not authenticated")
+		}
+		return MFAStatus{}, err
 	}
 
 	// Get session to extract identity ID

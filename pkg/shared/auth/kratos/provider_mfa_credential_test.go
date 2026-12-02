@@ -7,6 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	ory "github.com/ory/kratos-client-go"
+
+	"github.com/cto-up/core-lib/pkg/shared/auth"
 )
 
 // The MFA and AAL endpoints read the raw Cookie header and forwarded it to
@@ -93,8 +95,6 @@ func TestGetSessionAALInfoAcceptsANativeToken(t *testing.T) {
 	var got http.Header
 	p := providerRecordingHeaders(t, &got)
 
-	// The admin identity lookup that follows is allowed to fail; availableAAL
-	// simply stays aal1. What matters is that the session was resolved at all.
 	if _, err := p.GetSessionAALInfo(nativeTokenContext("native-session-token")); err != nil {
 		t.Fatalf("a native client must be able to resolve its session: %v", err)
 	}
@@ -104,5 +104,29 @@ func TestGetSessionAALInfoAcceptsANativeToken(t *testing.T) {
 	}
 	if cookie := got.Get("Cookie"); cookie != "" {
 		t.Errorf("a native token must not be re-wrapped as a cookie, got Cookie: %q", cookie)
+	}
+}
+
+// A failing admin API is neither "no second factor" nor "not signed in": a
+// client told 401 would send a signed-in user back to sign-in.
+func TestAFailedSecondFactorLookupIsAnErrorButNotUnauthorized(t *testing.T) {
+	p := newProviderWithStub(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/sessions/whoami" {
+			_, _ = w.Write([]byte(activeSessionJSON))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	c := nativeTokenContext("token")
+	if info, err := p.GetSessionAALInfo(c); err == nil || auth.IsUnauthorized(err) {
+		t.Errorf("GetSessionAALInfo = %+v, %v, want an error that is not unauthorized", info, err)
+	}
+	if _, cached := c.Get(auth.AUTH_AAL_INFO_KEY); cached {
+		t.Error("the failed lookup was cached on the request")
+	}
+	if _, err := p.GetMFAStatus(c); err == nil || auth.IsUnauthorized(err) {
+		t.Errorf("GetMFAStatus error = %v, want one that is not unauthorized", err)
 	}
 }
