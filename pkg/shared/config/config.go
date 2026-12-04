@@ -56,6 +56,10 @@ type Network struct {
 	// them. Only a request from one of them may name the client in X-Real-IP.
 	// Empty means DefaultTrustedProxies.
 	TrustedProxies string
+	// AllowPrivateMailHosts (MAIL_ALLOW_PRIVATE_HOSTS=true) lets a tenant's
+	// mail connection lead to a private address: a self-hosted installation
+	// whose mail server is on its own network. Never on a shared one.
+	AllowPrivateMailHosts bool
 }
 
 // Database is the one Postgres this process talks to. Required: there is no

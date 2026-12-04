@@ -56,7 +56,8 @@ func FromEnv() Config {
 			BootstrapBucket: true,
 		},
 		Network: Network{
-			TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
+			TrustedProxies:        os.Getenv("TRUSTED_PROXIES"),
+			AllowPrivateMailHosts: os.Getenv("MAIL_ALLOW_PRIVATE_HOSTS") == "true",
 		},
 		SMTP: SMTP{
 			Host:     os.Getenv("SMTP_HOST"),

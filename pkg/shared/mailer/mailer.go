@@ -16,6 +16,7 @@ package mailer
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,9 @@ import (
 	"strings"
 
 	"github.com/wneessen/go-mail"
+
+	"github.com/cto-up/core-lib/pkg/shared/egress"
+	"github.com/cto-up/core-lib/pkg/shared/mailer/internal/roots"
 )
 
 // MaxAttachmentBytes bounds one message's attachments.
@@ -323,10 +327,20 @@ func (a Account) Client() (*mail.Client, error) {
 			mail.WithPassword(a.Password),
 		)
 	}
+	tlsConfig := &tls.Config{ServerName: a.Host, MinVersion: tls.VersionTLS12, RootCAs: roots.Pool}
+	opts = append(opts, mail.WithTLSConfig(tlsConfig))
+	dialer := egress.MailDialer()
+	if a.Ref == SystemRef {
+		// The operator's own relay may be on the private network.
+		dialer = egress.Dialer(true)
+	}
 	if a.ImplicitTLS {
-		opts = append(opts, mail.WithSSL())
+		// Not WithSSL: with a dialer of ours go-mail would take the link for a
+		// clear one and refuse PLAIN. It recognises a *tls.Conn by itself.
+		secure := tls.Dialer{NetDialer: dialer, Config: tlsConfig}
+		opts = append(opts, mail.WithDialContextFunc(secure.DialContext), mail.WithTLSPolicy(mail.TLSOpportunistic))
 	} else {
-		opts = append(opts, mail.WithTLSPolicy(mail.TLSMandatory))
+		opts = append(opts, mail.WithDialContextFunc(dialer.DialContext), mail.WithTLSPolicy(mail.TLSMandatory))
 	}
 	if a.HELODomain != "" {
 		opts = append(opts, mail.WithHELO(a.HELODomain))

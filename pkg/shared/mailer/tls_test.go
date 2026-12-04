@@ -62,7 +62,7 @@ func TestARelayWithoutSTARTTLSIsRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	err := mailer.Send(ctx, mailer.Account{Host: "127.0.0.1", Port: port, From: "noreply@acme.test"},
+	err := mailer.Send(ctx, mailer.Account{Host: "127.0.0.1", Port: port, From: "noreply@acme.test", Ref: mailer.SystemRef},
 		mailer.Message{Kind: "core.password_reset", To: []string{"ada@acme.test"}, Subject: "s", Body: "b"})
 
 	require.Error(t, err, "a relay that cannot encrypt must not receive the message in clear")
