@@ -5,6 +5,7 @@ package mailer_test
 import (
 	"context"
 	"errors"
+	netmail "net/mail"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -129,4 +130,37 @@ func TestSendSystemPicksTheOrganizationsAccount(t *testing.T) {
 		defer mailer.RegisterConnections(accounts)
 		check(t, "acme", "core.tenant_invitation", false, "")
 	})
+}
+
+func TestAnEmailShowsTheMemberItIsWrittenFor(t *testing.T) {
+	ctx := context.Background()
+	store := testutils.NewTestStore(t)
+	require.NoError(t, mailer.SetDeliveryLog(store, make([]byte, 32)))
+	t.Cleanup(mailer.ForgetDeliveryLog)
+	platform := mailtest.New(t, "noreply@platform.test", false)
+	platform.AsPlatform(t)
+	acme := mailtest.New(t, "team@acme.test", false)
+	acme.Account.FromName = "Acme"
+	mailer.RegisterConnections(accountsFunc(func(context.Context, string, string) (mailer.Account, error) { return acme.Account, nil }))
+	t.Cleanup(func() { mailer.RegisterConnections(nil) })
+	_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
+		VALUES ('acme', 'acme', 'acme', false, 'owner')`)
+	require.NoError(t, err)
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_organization_email (tenant_id, connection_id, reply_to, updated_by) VALUES ('acme', 'conn-acme', 'hello@acme.test', 'u')`)
+	require.NoError(t, err)
+
+	for tenant, sent := range map[string]struct {
+		server *mailtest.Server
+		from   string
+	}{
+		"acme":  {acme, `From: "Ada" <team@acme.test>`},
+		"other": {platform, `From: "Ada" <noreply@platform.test>`},
+	} {
+		require.NoError(t, mailer.SendSystem(ctx, mailer.Message{Kind: "office.meeting_invitation", TenantID: tenant,
+			Author: netmail.Address{Name: "Ada", Address: "ada@acme.test"}, To: []string{"dan@globex.test"}, Subject: "s", Body: "b"}))
+		require.Len(t, sent.server.Messages(), 1)
+		data := sent.server.Messages()[0].Data
+		require.Contains(t, data, sent.from+"\r\n")
+		require.Contains(t, data, "Reply-To: <ada@acme.test>\r\n", "before the organization's own")
+	}
 }

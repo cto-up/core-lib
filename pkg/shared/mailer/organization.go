@@ -87,7 +87,7 @@ func SendSystem(ctx context.Context, m Message) error {
 		record(ctx, a, m, "", err, false)
 		return fmt.Errorf("%w: %w", ErrOrganizationAccount, err)
 	}
-	if m.ReplyTo == "" {
+	if m.ReplyTo == "" && m.Author.Address == "" {
 		m.ReplyTo = replyTo
 	}
 	if a.Ref == SystemRef {
@@ -108,6 +108,13 @@ func SendSystem(ctx context.Context, m Message) error {
 func SystemSender(ctx context.Context, tenantID, kind string) (mail.Address, error) {
 	a, _, err := systemSender(ctx, Message{TenantID: tenantID, Kind: kind})
 	return mail.Address{Name: a.FromName, Address: a.From}, err
+}
+
+// CanSendSystem reports whether SendSystem has a server for that kind of email:
+// the organization's own, or the platform's.
+func CanSendSystem(ctx context.Context, tenantID, kind string) bool {
+	a, _, err := systemSender(ctx, Message{TenantID: tenantID, Kind: kind})
+	return err == nil && a.Host != ""
 }
 
 func systemSender(ctx context.Context, m Message) (Account, string, error) {

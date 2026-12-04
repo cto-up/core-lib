@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	netmail "net/mail"
 	"regexp"
 	"strings"
 
@@ -123,14 +124,19 @@ type Message struct {
 	// PlatformFrom replaces the system address when the platform's relay sends
 	// it; an organization's own account keeps its own.
 	PlatformFrom string
-	To           []string
-	Cc           []string
-	Bcc          []string
-	ReplyTo      string
-	Subject      string
-	Body         string
-	HTML         bool
-	Attachments  []Attachment
+	// Author is the member the email is written for, such as who organises the
+	// meeting it invites to: their name is shown over the account's address, and
+	// replies reach them. Never their address: a server may refuse or rewrite
+	// it, and none says so beforehand.
+	Author      netmail.Address
+	To          []string
+	Cc          []string
+	Bcc         []string
+	ReplyTo     string
+	Subject     string
+	Body        string
+	HTML        bool
+	Attachments []Attachment
 	// Calendar is an iCalendar object sent as the last alternative of the
 	// body, with its method (RFC 6047 §2.4). A calendar app reads an
 	// invitation, an update or a cancellation from that part; a .ics that is
@@ -360,6 +366,12 @@ func Send(ctx context.Context, a Account, m Message) error {
 	m, withheld := withhold(ctx, a, m)
 	if withheld != nil && len(m.To) == 0 {
 		return withheld
+	}
+	if m.Author.Name != "" {
+		a.FromName = m.Author.Name
+	}
+	if m.ReplyTo == "" {
+		m.ReplyTo = m.Author.Address
 	}
 	msg, err := Compose(ctx, a, m)
 	if err != nil {
