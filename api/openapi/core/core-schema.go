@@ -754,9 +754,12 @@ type OrganizationEmailPending struct {
 	Port        *int `json:"port,omitempty"`
 
 	// Readable False when the connection or its password cannot be read; the rest is then absent.
-	Readable bool    `json:"readable"`
-	SentTo   string  `json:"sentTo"`
-	Username *string `json:"username,omitempty"`
+	Readable bool   `json:"readable"`
+	SentTo   string `json:"sentTo"`
+
+	// Since When its code was typed. Absent for one still waiting for it.
+	Since    *time.Time `json:"since,omitempty"`
+	Username *string    `json:"username,omitempty"`
 }
 
 // OrganizationEmailRefusal defines model for OrganizationEmailRefusal.
@@ -782,8 +785,11 @@ type OrganizationEmailSender struct {
 	Port        *int `json:"port,omitempty"`
 
 	// Readable False when the connection or its password cannot be read; the rest is then absent.
-	Readable bool    `json:"readable"`
-	Username *string `json:"username,omitempty"`
+	Readable bool `json:"readable"`
+
+	// Since When its code was typed. Absent for one still waiting for it.
+	Since    *time.Time `json:"since,omitempty"`
+	Username *string    `json:"username,omitempty"`
 }
 
 // OrganizationEmailUpdate defines model for OrganizationEmailUpdate.

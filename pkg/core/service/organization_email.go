@@ -61,6 +61,8 @@ func NewOrganizationEmailService(store *db.Store) *OrganizationEmailService {
 type OrganizationSender struct {
 	ConnectionID string
 	Owned        bool
+	// Since is nil for an account waiting for its code.
+	Since *time.Time
 	// Account is nil when the connection cannot be read.
 	Account *mailer.Account
 }
@@ -84,7 +86,9 @@ func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (Or
 		return out, fmt.Errorf("organization email: %w", err)
 	}
 	out.ReplyTo = row.ReplyTo.String
-	out.Current = sender(ctx, row, row.ConnectionID)
+	if out.Current = sender(ctx, row, row.ConnectionID); out.Current != nil && row.ConfirmedAt.Valid {
+		out.Current.Since = &row.ConfirmedAt.Time
+	}
 	if row.PendingExpiresAt.Time.After(s.now()) {
 		out.Pending, out.ExpiresAt = sender(ctx, row, row.PendingID), row.PendingExpiresAt.Time
 		// An administrator whose account is gone leaves no address.

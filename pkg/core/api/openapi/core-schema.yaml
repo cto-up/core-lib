@@ -752,6 +752,10 @@ components:
         readable:
           description: False when the connection or its password cannot be read; the rest is then absent.
           type: boolean
+        since:
+          description: When its code was typed. Absent for one still waiting for it.
+          type: string
+          format: date-time
         host:
           type: string
         port:

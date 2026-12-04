@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -195,6 +196,7 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 		s = settings()
 		require.Equal(t, "team@acme.test", *s.Current.From)
 		require.True(t, s.Current.OwnedByPage)
+		require.WithinDuration(t, time.Now(), *s.Current.Since, time.Minute)
 		require.Nil(t, s.Pending)
 		require.Equal(t, []core.OrganizationEmailConnection{{Id: "shared", Name: "shared", From: "team@acme.test"}}, s.Connections)
 		invite()

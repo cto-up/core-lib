@@ -164,7 +164,7 @@ func organizationSender(s *coreservice.OrganizationSender) *core.OrganizationEma
 	if s == nil {
 		return nil
 	}
-	out := &core.OrganizationEmailSender{ConnectionId: s.ConnectionID, OwnedByPage: s.Owned, Readable: s.Account != nil}
+	out := &core.OrganizationEmailSender{ConnectionId: s.ConnectionID, OwnedByPage: s.Owned, Readable: s.Account != nil, Since: s.Since}
 	if a := s.Account; a != nil {
 		out.Host, out.Port, out.Username, out.From, out.FromName = &a.Host, &a.Port, &a.Username, &a.From, &a.FromName
 	}
