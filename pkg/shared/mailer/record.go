@@ -39,6 +39,7 @@ const DeliveryRetention = 90 * 24 * time.Hour
 type deliveryLog struct {
 	store *db.Store
 	key   []byte
+	now   func() time.Time
 }
 
 var installed atomic.Pointer[deliveryLog]
@@ -68,7 +69,7 @@ func SetDeliveryLog(store *db.Store, key []byte) error {
 	if len(key) != 32 {
 		return fmt.Errorf("mailer: the recipient key must be 32 bytes, got %d", len(key))
 	}
-	installed.Store(&deliveryLog{store: store, key: key})
+	installed.Store(&deliveryLog{store: store, key: key, now: time.Now})
 	return nil
 }
 
@@ -180,6 +181,9 @@ func rejectedClass(r mail.SendErrReason) string {
 // failed write is logged and counted, nothing more.
 func record(ctx context.Context, a Account, m Message, messageID string, sendErr error, composeFailed bool) {
 	recordOutcome(ctx, a, m, recipients(m), messageID, classify(sendErr, composeFailed))
+	if l := installed.Load(); l != nil && !composeFailed {
+		l.follow(ctx, a, m, sendErr)
+	}
 }
 
 func recordOutcome(ctx context.Context, a Account, m Message, to []recipient, messageID string, o outcome) {

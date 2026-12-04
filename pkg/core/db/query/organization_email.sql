@@ -25,3 +25,26 @@ SELECT EXISTS (SELECT 1 FROM core_organization_email WHERE tenant_id = @tenant_i
 
 -- name: GetUserAddress :one
 SELECT email::text FROM core_users WHERE id = @id AND email IS NOT NULL;
+
+-- name: OrganizationEmailRefused :exec
+UPDATE core_organization_email SET
+    strikes = strikes + @added::int, failing_since = COALESCE(failing_since, @moment::timestamptz),
+    last_error = @last_error::text, last_answer = sqlc.narg(last_answer)::text, not_sent = not_sent + 1
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text;
+
+-- name: ClaimOrganizationEmailAlert :execrows
+-- One caller gets the row: the one that tells the administrators.
+UPDATE core_organization_email SET alerted_at = @moment
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text AND strikes >= @enough
+  AND (alerted_at IS NULL OR alerted_at <= @quiet_since);
+
+-- name: OrganizationEmailWorks :exec
+UPDATE core_organization_email SET
+    strikes = 0, failing_since = NULL, last_error = NULL, last_answer = NULL, not_sent = 0, alerted_at = NULL
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text AND strikes > 0;
+
+-- name: ListTenantAdministrators :many
+SELECT DISTINCT u.email::text FROM core_user_tenant_memberships m
+JOIN core_users u ON u.id = m.user_id
+WHERE m.tenant_id = @tenant_id AND m.status = 'active' AND u.email IS NOT NULL
+  AND m.roles && ARRAY['CUSTOMER_ADMIN', 'ADMIN']::text[];

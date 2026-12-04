@@ -140,6 +140,12 @@ type CoreOrganizationEmail struct {
 	TestsSent        int32              `json:"tests_sent"`
 	UpdatedBy        string             `json:"updated_by"`
 	UpdatedAt        time.Time          `json:"updated_at"`
+	Strikes          int32              `json:"strikes"`
+	FailingSince     pgtype.Timestamptz `json:"failing_since"`
+	LastError        pgtype.Text        `json:"last_error"`
+	LastAnswer       pgtype.Text        `json:"last_answer"`
+	NotSent          int32              `json:"not_sent"`
+	AlertedAt        pgtype.Timestamptz `json:"alerted_at"`
 }
 
 type CorePersonalDataAccessLog struct {

@@ -203,6 +203,9 @@ type ListEmailDeliveriesParams struct {
 	// Address only sends to exactly this address (matched by its keyed hash)
 	Address *string `form:"address,omitempty" json:"address,omitempty"`
 
+	// Account only sends by this account, "system" for the platform's, else a connection's id
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
 	// Page page number
 	Page *int32 `form:"page,omitempty" json:"page,omitempty"`
 
@@ -1781,6 +1784,14 @@ func (siw *ServerInterfaceWrapper) ListEmailDeliveries(c *gin.Context) {
 	err = runtime.BindQueryParameter("form", true, false, "address", c.Request.URL.Query(), &params.Address)
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter address: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "account", c.Request.URL.Query(), &params.Account)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter account: %w", err), http.StatusBadRequest)
 		return
 	}
 

@@ -7,9 +7,39 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimOrganizationEmailAlert = `-- name: ClaimOrganizationEmailAlert :execrows
+UPDATE core_organization_email SET alerted_at = $1
+WHERE tenant_id = $2 AND connection_id = $3::text AND strikes >= $4
+  AND (alerted_at IS NULL OR alerted_at <= $5)
+`
+
+type ClaimOrganizationEmailAlertParams struct {
+	Moment       pgtype.Timestamptz `json:"moment"`
+	TenantID     string             `json:"tenant_id"`
+	ConnectionID string             `json:"connection_id"`
+	Enough       int32              `json:"enough"`
+	QuietSince   pgtype.Timestamptz `json:"quiet_since"`
+}
+
+// One caller gets the row: the one that tells the administrators.
+func (q *Queries) ClaimOrganizationEmailAlert(ctx context.Context, arg ClaimOrganizationEmailAlertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimOrganizationEmailAlert,
+		arg.Moment,
+		arg.TenantID,
+		arg.ConnectionID,
+		arg.Enough,
+		arg.QuietSince,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const connectionCarriesOrganizationEmail = `-- name: ConnectionCarriesOrganizationEmail :one
 SELECT EXISTS (SELECT 1 FROM core_organization_email WHERE tenant_id = $1
@@ -44,7 +74,7 @@ func (q *Queries) ForgetOwnedConnection(ctx context.Context, arg ForgetOwnedConn
 }
 
 const getOrganizationEmail = `-- name: GetOrganizationEmail :one
-SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at FROM core_organization_email WHERE tenant_id = $1
+SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at FROM core_organization_email WHERE tenant_id = $1
 `
 
 func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (CoreOrganizationEmail, error) {
@@ -64,6 +94,12 @@ func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (Co
 		&i.TestsSent,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.Strikes,
+		&i.FailingSince,
+		&i.LastError,
+		&i.LastAnswer,
+		&i.NotSent,
+		&i.AlertedAt,
 	)
 	return i, err
 }
@@ -79,10 +115,37 @@ func (q *Queries) GetUserAddress(ctx context.Context, id string) (string, error)
 	return email, err
 }
 
+const listTenantAdministrators = `-- name: ListTenantAdministrators :many
+SELECT DISTINCT u.email::text FROM core_user_tenant_memberships m
+JOIN core_users u ON u.id = m.user_id
+WHERE m.tenant_id = $1 AND m.status = 'active' AND u.email IS NOT NULL
+  AND m.roles && ARRAY['CUSTOMER_ADMIN', 'ADMIN']::text[]
+`
+
+func (q *Queries) ListTenantAdministrators(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTenantAdministrators, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var u_email string
+		if err := rows.Scan(&u_email); err != nil {
+			return nil, err
+		}
+		items = append(items, u_email)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOrganizationEmail = `-- name: LockOrganizationEmail :one
 INSERT INTO core_organization_email (tenant_id, updated_by) VALUES ($1, $2)
 ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
-RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at
+RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at
 `
 
 type LockOrganizationEmailParams struct {
@@ -108,8 +171,58 @@ func (q *Queries) LockOrganizationEmail(ctx context.Context, arg LockOrganizatio
 		&i.TestsSent,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.Strikes,
+		&i.FailingSince,
+		&i.LastError,
+		&i.LastAnswer,
+		&i.NotSent,
+		&i.AlertedAt,
 	)
 	return i, err
+}
+
+const organizationEmailRefused = `-- name: OrganizationEmailRefused :exec
+UPDATE core_organization_email SET
+    strikes = strikes + $1::int, failing_since = COALESCE(failing_since, $2::timestamptz),
+    last_error = $3::text, last_answer = $4::text, not_sent = not_sent + 1
+WHERE tenant_id = $5 AND connection_id = $6::text
+`
+
+type OrganizationEmailRefusedParams struct {
+	Added        int32       `json:"added"`
+	Moment       time.Time   `json:"moment"`
+	LastError    string      `json:"last_error"`
+	LastAnswer   pgtype.Text `json:"last_answer"`
+	TenantID     string      `json:"tenant_id"`
+	ConnectionID string      `json:"connection_id"`
+}
+
+func (q *Queries) OrganizationEmailRefused(ctx context.Context, arg OrganizationEmailRefusedParams) error {
+	_, err := q.db.Exec(ctx, organizationEmailRefused,
+		arg.Added,
+		arg.Moment,
+		arg.LastError,
+		arg.LastAnswer,
+		arg.TenantID,
+		arg.ConnectionID,
+	)
+	return err
+}
+
+const organizationEmailWorks = `-- name: OrganizationEmailWorks :exec
+UPDATE core_organization_email SET
+    strikes = 0, failing_since = NULL, last_error = NULL, last_answer = NULL, not_sent = 0, alerted_at = NULL
+WHERE tenant_id = $1 AND connection_id = $2::text AND strikes > 0
+`
+
+type OrganizationEmailWorksParams struct {
+	TenantID     string `json:"tenant_id"`
+	ConnectionID string `json:"connection_id"`
+}
+
+func (q *Queries) OrganizationEmailWorks(ctx context.Context, arg OrganizationEmailWorksParams) error {
+	_, err := q.db.Exec(ctx, organizationEmailWorks, arg.TenantID, arg.ConnectionID)
+	return err
 }
 
 const saveOrganizationEmail = `-- name: SaveOrganizationEmail :exec

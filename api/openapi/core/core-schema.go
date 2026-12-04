@@ -721,7 +721,10 @@ type OrganizationEmail struct {
 	Current     *OrganizationEmailSender      `json:"current,omitempty"`
 
 	// Dns Whether the sender's domain says who may send for it. Absent when DNS did not answer.
-	Dns          *OrganizationEmailDns     `json:"dns,omitempty"`
+	Dns *OrganizationEmailDns `json:"dns,omitempty"`
+
+	// Health Present with an account of the organization's own.
+	Health       *OrganizationEmailHealth  `json:"health,omitempty"`
 	Pending      *OrganizationEmailPending `json:"pending,omitempty"`
 	PlatformFrom string                    `json:"platformFrom"`
 	ReplyTo      *string                   `json:"replyTo,omitempty"`
@@ -739,6 +742,23 @@ type OrganizationEmailDns struct {
 	Dmarc  bool   `json:"dmarc"`
 	Domain string `json:"domain"`
 	Spf    bool   `json:"spf"`
+}
+
+// OrganizationEmailHealth Present with an account of the organization's own.
+type OrganizationEmailHealth struct {
+	Failing bool `json:"failing"`
+
+	// LastAnswer What the mail server answered.
+	LastAnswer *string `json:"lastAnswer,omitempty"`
+
+	// LastError Why, as a refusal's code.
+	LastError *string `json:"lastError,omitempty"`
+
+	// NotSent How many emails did not leave since.
+	NotSent int `json:"notSent"`
+
+	// Since The first of the refusals.
+	Since *time.Time `json:"since,omitempty"`
 }
 
 // OrganizationEmailPending defines model for OrganizationEmailPending.

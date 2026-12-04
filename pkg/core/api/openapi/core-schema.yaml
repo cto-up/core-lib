@@ -796,6 +796,28 @@ components:
             $ref: "#/components/schemas/OrganizationEmailConnection"
         dns:
           $ref: "#/components/schemas/OrganizationEmailDns"
+        health:
+          $ref: "#/components/schemas/OrganizationEmailHealth"
+    OrganizationEmailHealth:
+      description: Present with an account of the organization's own.
+      type: object
+      required: [failing, notSent]
+      properties:
+        failing:
+          type: boolean
+        since:
+          description: The first of the refusals.
+          type: string
+          format: date-time
+        lastError:
+          description: Why, as a refusal's code.
+          type: string
+        lastAnswer:
+          description: What the mail server answered.
+          type: string
+        notSent:
+          description: How many emails did not leave since.
+          type: integer
     OrganizationEmailConnection:
       type: object
       required: [id, name, from]

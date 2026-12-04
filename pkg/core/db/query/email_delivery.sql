@@ -24,6 +24,7 @@ FROM core_email_deliveries d
 WHERE d.tenant_id = @tenant_id::text
   AND (sqlc.narg(status)::text IS NULL OR d.status = sqlc.narg(status)::text)
   AND (sqlc.narg(kind)::text IS NULL OR d.kind = sqlc.narg(kind)::text)
+  AND (sqlc.narg(account)::text IS NULL OR d.account = sqlc.narg(account)::text)
   AND (sqlc.narg(sent_from)::timestamptz IS NULL OR d.created_at >= sqlc.narg(sent_from)::timestamptz)
   AND (sqlc.narg(sent_to)::timestamptz IS NULL OR d.created_at < sqlc.narg(sent_to)::timestamptz)
   AND (sqlc.narg(recipient_hmac)::bytea IS NULL OR d.recipient_hmac = sqlc.narg(recipient_hmac)::bytea)

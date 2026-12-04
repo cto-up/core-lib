@@ -91,6 +91,15 @@ func TestEmailDeliveryHandler_Integration(t *testing.T) {
 		require.Len(t, rows, 1)
 	})
 
+	t.Run("the rows of one account", func(t *testing.T) {
+		_, err := store.ConnPool.Exec(context.Background(), `UPDATE core_email_deliveries SET account = 'connection-1' WHERE tenant_id = 'corpa' AND status = 'rejected'`)
+		require.NoError(t, err)
+		for account, want := range map[string]int{"connection-1": 1, "system": 2, "another": 0} {
+			_, rows := list("corpa", core.ListEmailDeliveriesParams{Account: &account})
+			assert.Len(t, rows, want, account)
+		}
+	})
+
 	t.Run("an exact address matches whatever its case or display name", func(t *testing.T) {
 		addr := "Jane <JANE@acme.com>"
 		_, rows := list("corpa", core.ListEmailDeliveriesParams{Address: &addr})

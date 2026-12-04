@@ -76,6 +76,31 @@ type OrganizationEmail struct {
 	ReplyTo     string
 	Connections []mailer.Connection
 	DNS         *mailer.DomainRecords
+	// Health is nil with the platform's sender.
+	Health *OrganizationEmailHealth
+}
+
+// OrganizationEmailHealth is whether the organization's own account sends.
+type OrganizationEmailHealth struct {
+	Failing bool
+	// Since, Error and Answer are of the refusals since an email last left.
+	Since         *time.Time
+	Error, Answer string
+	NotSent       int
+}
+
+func healthOf(row repository.CoreOrganizationEmail) *OrganizationEmailHealth {
+	if !row.ConnectionID.Valid {
+		return nil
+	}
+	out := &OrganizationEmailHealth{
+		Failing: row.Strikes >= mailer.FailingStrikes,
+		Error:   row.LastError.String, Answer: row.LastAnswer.String, NotSent: int(row.NotSent),
+	}
+	if row.FailingSince.Valid {
+		out.Since = &row.FailingSince.Time
+	}
+	return out
 }
 
 // Get reads the settings.
@@ -85,7 +110,7 @@ func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (Or
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return out, fmt.Errorf("organization email: %w", err)
 	}
-	out.ReplyTo = row.ReplyTo.String
+	out.ReplyTo, out.Health = row.ReplyTo.String, healthOf(row)
 	if out.Current = sender(ctx, row, row.ConnectionID); out.Current != nil && row.ConfirmedAt.Valid {
 		out.Current.Since = &row.ConfirmedAt.Time
 	}
@@ -364,6 +389,9 @@ func (s *OrganizationEmailService) Confirm(ctx context.Context, tenantID, userID
 			}
 			return nil
 		}
+		if err := forgetHealth(ctx, tx, *row); err != nil {
+			return err
+		}
 		changes := map[string][2]any{"connection": {row.ConnectionID.String, row.PendingID.String}}
 		row.ConnectionID, row.ConfirmedAt = row.PendingID, pgtype.Timestamptz{Time: s.now(), Valid: true}
 		clearPending(row)
@@ -385,10 +413,20 @@ func (s *OrganizationEmailService) Reset(ctx context.Context, tenantID, userID s
 		if !row.ConnectionID.Valid && !row.PendingID.Valid {
 			return nil
 		}
+		if err := forgetHealth(ctx, tx, *row); err != nil {
+			return err
+		}
 		changes := map[string][2]any{"connection": {row.ConnectionID.String, nil}}
 		row.ConnectionID, row.ConfirmedAt = pgtype.Text{}, pgtype.Timestamptz{}
 		clearPending(row)
 		return recordOrganizationEmail(ctx, tx, tenantID, "removed", changes)
+	})
+}
+
+// forgetHealth drops what the account that is no longer used did.
+func forgetHealth(ctx context.Context, tx pgx.Tx, row repository.CoreOrganizationEmail) error {
+	return repository.New(tx).OrganizationEmailWorks(ctx, repository.OrganizationEmailWorksParams{
+		TenantID: row.TenantID, ConnectionID: row.ConnectionID.String,
 	})
 }
 

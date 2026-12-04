@@ -31,6 +31,11 @@ get:
       description: only sends to exactly this address (matched by its keyed hash)
       schema:
         type: string
+    - name: account
+      in: query
+      description: only sends by this account, "system" for the platform's, else a connection's id
+      schema:
+        type: string
     - name: page
       in: query
       description: page number

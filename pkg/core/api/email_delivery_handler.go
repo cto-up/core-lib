@@ -64,6 +64,7 @@ func (h *EmailDeliveryHandler) ListEmailDeliveries(c *gin.Context, params core.L
 		TenantID:      tenantID,
 		Status:        status,
 		Kind:          util.ToNullableText(params.Kind),
+		Account:       util.ToNullableText(params.Account),
 		SentFrom:      util.ToNullableTimestamptz(params.From),
 		SentTo:        util.ToNullableTimestamptz(params.To),
 		RecipientHmac: recipient,

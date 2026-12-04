@@ -157,6 +157,15 @@ func (h *OrganizationEmailHandler) answer(c *gin.Context, tenantID string) {
 	if s.DNS != nil {
 		out.Dns = &core.OrganizationEmailDns{Domain: s.DNS.Domain, Spf: s.DNS.SPF, Dmarc: s.DNS.DMARC}
 	}
+	if k := s.Health; k != nil {
+		out.Health = &core.OrganizationEmailHealth{Failing: k.Failing, Since: k.Since, NotSent: k.NotSent}
+		if k.Error != "" {
+			out.Health.LastError = &k.Error
+		}
+		if k.Answer != "" {
+			out.Health.LastAnswer = &k.Answer
+		}
+	}
 	c.JSON(http.StatusOK, out)
 }
 

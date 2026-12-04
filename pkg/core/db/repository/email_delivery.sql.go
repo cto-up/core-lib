@@ -90,17 +90,19 @@ FROM core_email_deliveries d
 WHERE d.tenant_id = $1::text
   AND ($2::text IS NULL OR d.status = $2::text)
   AND ($3::text IS NULL OR d.kind = $3::text)
-  AND ($4::timestamptz IS NULL OR d.created_at >= $4::timestamptz)
-  AND ($5::timestamptz IS NULL OR d.created_at < $5::timestamptz)
-  AND ($6::bytea IS NULL OR d.recipient_hmac = $6::bytea)
+  AND ($4::text IS NULL OR d.account = $4::text)
+  AND ($5::timestamptz IS NULL OR d.created_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR d.created_at < $6::timestamptz)
+  AND ($7::bytea IS NULL OR d.recipient_hmac = $7::bytea)
 ORDER BY d.created_at DESC, d.id
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListEmailDeliveriesParams struct {
 	TenantID      string             `json:"tenant_id"`
 	Status        pgtype.Text        `json:"status"`
 	Kind          pgtype.Text        `json:"kind"`
+	Account       pgtype.Text        `json:"account"`
 	SentFrom      pgtype.Timestamptz `json:"sent_from"`
 	SentTo        pgtype.Timestamptz `json:"sent_to"`
 	RecipientHmac []byte             `json:"recipient_hmac"`
@@ -133,6 +135,7 @@ func (q *Queries) ListEmailDeliveries(ctx context.Context, arg ListEmailDeliveri
 		arg.TenantID,
 		arg.Status,
 		arg.Kind,
+		arg.Account,
 		arg.SentFrom,
 		arg.SentTo,
 		arg.RecipientHmac,
