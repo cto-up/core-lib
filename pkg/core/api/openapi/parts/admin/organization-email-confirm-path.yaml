@@ -1,0 +1,28 @@
+post:
+  description: >
+    Uses the account waiting for its code. Five wrong codes, or an hour, and
+    another test is needed. CUSTOMER_ADMIN and above.
+  operationId: confirmOrganizationEmail
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+  responses:
+    "200":
+      description: the settings, with the account in use
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmail"
+    "422":
+      description: the code is wrong, or no longer valid
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailRefusal"

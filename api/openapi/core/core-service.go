@@ -329,6 +329,11 @@ type DetectMeTimeZoneJSONBody struct {
 	TimeZone string `json:"timeZone"`
 }
 
+// ConfirmOrganizationEmailJSONBody defines parameters for ConfirmOrganizationEmail.
+type ConfirmOrganizationEmailJSONBody struct {
+	Code string `json:"code"`
+}
+
 // ListTranslationsParams defines parameters for ListTranslations.
 type ListTranslationsParams struct {
 	Page     *int32                       `form:"page,omitempty" json:"page,omitempty"`
@@ -676,6 +681,12 @@ type UpdateMeTimeZoneJSONRequestBody = MeTimeZone
 // DetectMeTimeZoneJSONRequestBody defines body for DetectMeTimeZone for application/json ContentType.
 type DetectMeTimeZoneJSONRequestBody DetectMeTimeZoneJSONBody
 
+// UpdateOrganizationEmailJSONRequestBody defines body for UpdateOrganizationEmail for application/json ContentType.
+type UpdateOrganizationEmailJSONRequestBody = OrganizationEmailUpdate
+
+// ConfirmOrganizationEmailJSONRequestBody defines body for ConfirmOrganizationEmail for application/json ContentType.
+type ConfirmOrganizationEmailJSONRequestBody ConfirmOrganizationEmailJSONBody
+
 // UploadTenantBackgroundMultipartRequestBody defines body for UploadTenantBackground for multipart/form-data ContentType.
 type UploadTenantBackgroundMultipartRequestBody = TenantPictureUpload
 
@@ -900,6 +911,18 @@ type ServerInterface interface {
 	// Disable WebAuthn
 	// (DELETE /api/v1/mfa/webauthn)
 	DisableWebAuthn(c *gin.Context)
+
+	// (DELETE /api/v1/organization-email)
+	DeleteOrganizationEmail(c *gin.Context)
+
+	// (GET /api/v1/organization-email)
+	GetOrganizationEmail(c *gin.Context)
+
+	// (PUT /api/v1/organization-email)
+	UpdateOrganizationEmail(c *gin.Context)
+
+	// (POST /api/v1/organization-email/confirm)
+	ConfirmOrganizationEmail(c *gin.Context)
 
 	// (GET /api/v1/reseller/tenants)
 	ListResellerTenants(c *gin.Context)
@@ -2384,6 +2407,58 @@ func (siw *ServerInterfaceWrapper) DisableWebAuthn(c *gin.Context) {
 	}
 
 	siw.Handler.DisableWebAuthn(c)
+}
+
+// DeleteOrganizationEmail operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOrganizationEmail(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteOrganizationEmail(c)
+}
+
+// GetOrganizationEmail operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganizationEmail(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetOrganizationEmail(c)
+}
+
+// UpdateOrganizationEmail operation middleware
+func (siw *ServerInterfaceWrapper) UpdateOrganizationEmail(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateOrganizationEmail(c)
+}
+
+// ConfirmOrganizationEmail operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmOrganizationEmail(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ConfirmOrganizationEmail(c)
 }
 
 // ListResellerTenants operation middleware
@@ -4881,6 +4956,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/mfa/settings/init", wrapper.InitializeSettingsFlow)
 	router.GET(options.BaseURL+"/api/v1/mfa/status", wrapper.GetMFAStatus)
 	router.DELETE(options.BaseURL+"/api/v1/mfa/webauthn", wrapper.DisableWebAuthn)
+	router.DELETE(options.BaseURL+"/api/v1/organization-email", wrapper.DeleteOrganizationEmail)
+	router.GET(options.BaseURL+"/api/v1/organization-email", wrapper.GetOrganizationEmail)
+	router.PUT(options.BaseURL+"/api/v1/organization-email", wrapper.UpdateOrganizationEmail)
+	router.POST(options.BaseURL+"/api/v1/organization-email/confirm", wrapper.ConfirmOrganizationEmail)
 	router.GET(options.BaseURL+"/api/v1/reseller/tenants", wrapper.ListResellerTenants)
 	router.POST(options.BaseURL+"/api/v1/tenant/pictures/background", wrapper.UploadTenantBackground)
 	router.POST(options.BaseURL+"/api/v1/tenant/pictures/background-mobile", wrapper.UploadTenantBackgroundMobile)

@@ -18,10 +18,14 @@ import (
 // leaves even when that sender is stopped.
 const KindSenderAlert = "core.mail_sender_alert"
 
+// KindOrganizationEmailTest carries the code that proves an organization's own
+// account delivers (office#493).
+const KindOrganizationEmailTest = "core.organization_email_test"
+
 // requestedKinds are the emails a person asks for themselves. They reach an
 // address that is held back: once a day after a bounce, since the mailbox may
 // exist again.
-var requestedKinds = []string{"core.password_reset", "core.magic_link", "core.email_verification", "core.signup_attempt"}
+var requestedKinds = []string{"core.password_reset", "core.magic_link", "core.email_verification", "core.signup_attempt", KindOrganizationEmailTest}
 
 // ErrSenderStopped is an email that did not leave because the platform's sender
 // is stopped for addresses nobody confirmed (office#504).

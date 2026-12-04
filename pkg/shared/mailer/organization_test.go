@@ -15,6 +15,18 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/mailer/mailtest"
 )
 
+// accountsFunc is a connection store that only reads.
+type accountsFunc func(ctx context.Context, tenantID, id string) (mailer.Account, error)
+
+func (f accountsFunc) Account(ctx context.Context, tenantID, id string) (mailer.Account, error) {
+	return f(ctx, tenantID, id)
+}
+func (accountsFunc) List(context.Context, string) ([]mailer.Connection, error) { return nil, nil }
+func (accountsFunc) Create(context.Context, string, string, mailer.Account) (string, error) {
+	return "", errors.New("read only")
+}
+func (accountsFunc) Delete(context.Context, string, string) error { return errors.New("read only") }
+
 func lastDelivery(t *testing.T, store *db.Store) (account, status, errorClass string) {
 	t.Helper()
 	require.NoError(t, store.ConnPool.QueryRow(context.Background(),
@@ -31,14 +43,14 @@ func TestSendSystemPicksTheOrganizationsAccount(t *testing.T) {
 	platform := mailtest.New(t, "noreply@platform.test", false)
 	platform.AsPlatform(t)
 	acme := mailtest.New(t, "team@acme.test", false)
-	accounts := func(_ context.Context, tenantID, id string) (mailer.Account, error) {
+	accounts := accountsFunc(func(_ context.Context, tenantID, id string) (mailer.Account, error) {
 		if tenantID != "acme" || id != "conn-acme" {
 			return mailer.Account{}, errors.New("no such connection")
 		}
 		return acme.Account, nil
-	}
-	mailer.RegisterConnectionAccounts(accounts)
-	t.Cleanup(func() { mailer.RegisterConnectionAccounts(nil) })
+	})
+	mailer.RegisterConnections(accounts)
+	t.Cleanup(func() { mailer.RegisterConnections(nil) })
 	_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
 		SELECT id, id, id, false, 'owner' FROM unnest(ARRAY['acme', 'gone', 'waiting']) id`)
 	require.NoError(t, err)
@@ -88,12 +100,12 @@ func TestSendSystemPicksTheOrganizationsAccount(t *testing.T) {
 	t.Run("a refused login is not sent by the platform", func(t *testing.T) {
 		acme.Account.Password = "changed"
 		good := acme.Account
-		mailer.RegisterConnectionAccounts(func(context.Context, string, string) (mailer.Account, error) {
+		mailer.RegisterConnections(accountsFunc(func(context.Context, string, string) (mailer.Account, error) {
 			a := good
 			a.Password = "old"
 			return a, nil
-		})
-		defer mailer.RegisterConnectionAccounts(accounts)
+		}))
+		defer mailer.RegisterConnections(accounts)
 		was := len(platform.Messages())
 		require.ErrorContains(t, send("acme", "core.tenant_invitation"), "535")
 		require.Len(t, platform.Messages(), was)
@@ -113,8 +125,8 @@ func TestSendSystemPicksTheOrganizationsAccount(t *testing.T) {
 	})
 
 	t.Run("a product without connections", func(t *testing.T) {
-		mailer.RegisterConnectionAccounts(nil)
-		defer mailer.RegisterConnectionAccounts(accounts)
+		mailer.RegisterConnections(nil)
+		defer mailer.RegisterConnections(accounts)
 		check(t, "acme", "core.tenant_invitation", false, "")
 	})
 }

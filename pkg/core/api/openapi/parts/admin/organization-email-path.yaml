@@ -1,0 +1,48 @@
+get:
+  description: >
+    The account the organization's email leaves by. CUSTOMER_ADMIN and above.
+  operationId: getOrganizationEmail
+  responses:
+    "200":
+      description: the settings
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmail"
+put:
+  description: >
+    Tests an account by sending a code to the caller's own address. It is used
+    only once the code is typed; what was used until then stays in use. With
+    replyTo alone, changes nothing else.
+  operationId: updateOrganizationEmail
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailUpdate"
+  responses:
+    "200":
+      description: the settings, with the account waiting for its code
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmail"
+    "422":
+      description: the test did not leave; nothing was stored
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailRefusal"
+    "429":
+      description: too many tests this hour
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailRefusal"
+delete:
+  description: Goes back to the platform's sender.
+  operationId: deleteOrganizationEmail
+  responses:
+    "204":
+      description: the platform's sender is used

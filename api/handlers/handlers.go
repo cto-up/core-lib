@@ -29,6 +29,7 @@ type Handlers struct {
 	*core.EmailDeliveryHandler
 	*core.ActivityHandler
 	*core.MailSenderHandler
+	*core.OrganizationEmailHandler
 }
 
 func CreateCoreHandlers(connPool *pgxpool.Pool, authClientPool auth.AuthProvider, multiTenantService *access.MultitenantService, clientAppService *access.ClientApplicationService) Handlers {
@@ -54,6 +55,7 @@ func CreateCoreHandlers(connPool *pgxpool.Pool, authClientPool auth.AuthProvider
 		EmailDeliveryHandler:       core.NewEmailDeliveryHandler(store),
 		ActivityHandler:            core.NewActivityHandler(store),
 		MailSenderHandler:          core.NewMailSenderHandler(store),
+		OrganizationEmailHandler:   core.NewOrganizationEmailHandler(store),
 	}
 	return handlers
 }

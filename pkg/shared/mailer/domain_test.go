@@ -56,3 +56,38 @@ func (r *recordingDNS) LookupMX(_ context.Context, name string) ([]*net.MX, erro
 	r.asked = name
 	return []*net.MX{{Host: "mx.example."}}, nil
 }
+
+type fakeTXT map[string][]string
+
+func (f fakeTXT) LookupTXT(_ context.Context, name string) ([]string, error) {
+	if name == "_dmarc.down.example." {
+		return nil, &net.DNSError{Err: "i/o timeout", IsTimeout: true}
+	}
+	if records, ok := f[name]; ok {
+		return records, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+}
+
+func TestLookupDomainRecords(t *testing.T) {
+	dns := fakeTXT{
+		"acme.com.":         {"google-site-verification=x", "v=spf1 include:_spf.acme.com -all"},
+		"_dmarc.acme.com.":  {"v=DMARC1; p=none"},
+		"mail.acme.com.":    {"v=spf1 -all"},
+		"bare.example.":     {"hello"},
+		"down.example.":     {"v=spf1 -all"},
+		"_dmarc.evil.test.": {"v=DMARC1"},
+	}
+	for domain, want := range map[string]DomainRecords{
+		"acme.com":        {Domain: "acme.com", SPF: true, DMARC: true},
+		"mail.acme.com":   {Domain: "mail.acme.com", SPF: true, DMARC: true},
+		"bare.example":    {Domain: "bare.example"},
+		"missing.example": {Domain: "missing.example"},
+	} {
+		got, err := lookupDomainRecords(context.Background(), dns, domain)
+		require.NoError(t, err, domain)
+		require.Equal(t, want, got)
+	}
+	_, err := lookupDomainRecords(context.Background(), dns, "down.example")
+	require.Error(t, err)
+}

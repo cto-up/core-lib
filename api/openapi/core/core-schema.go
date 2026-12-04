@@ -714,6 +714,96 @@ type NewUser struct {
 	Silent *bool `json:"silent,omitempty"`
 }
 
+// OrganizationEmail defines model for OrganizationEmail.
+type OrganizationEmail struct {
+	// Connections Email accounts the organization already has.
+	Connections []OrganizationEmailConnection `json:"connections"`
+	Current     *OrganizationEmailSender      `json:"current,omitempty"`
+
+	// Dns Whether the sender's domain says who may send for it. Absent when DNS did not answer.
+	Dns          *OrganizationEmailDns     `json:"dns,omitempty"`
+	Pending      *OrganizationEmailPending `json:"pending,omitempty"`
+	PlatformFrom string                    `json:"platformFrom"`
+	ReplyTo      *string                   `json:"replyTo,omitempty"`
+}
+
+// OrganizationEmailConnection defines model for OrganizationEmailConnection.
+type OrganizationEmailConnection struct {
+	From string `json:"from"`
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// OrganizationEmailDns Whether the sender's domain says who may send for it. Absent when DNS did not answer.
+type OrganizationEmailDns struct {
+	Dmarc  bool   `json:"dmarc"`
+	Domain string `json:"domain"`
+	Spf    bool   `json:"spf"`
+}
+
+// OrganizationEmailPending defines model for OrganizationEmailPending.
+type OrganizationEmailPending struct {
+	ConnectionId string    `json:"connectionId"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+	From         *string   `json:"from,omitempty"`
+	FromName     *string   `json:"fromName,omitempty"`
+	Host         *string   `json:"host,omitempty"`
+
+	// OwnedByPage Made by the settings page, and not a connection chosen there.
+	OwnedByPage bool `json:"ownedByPage"`
+	Port        *int `json:"port,omitempty"`
+
+	// Readable False when the connection or its password cannot be read; the rest is then absent.
+	Readable bool    `json:"readable"`
+	SentTo   string  `json:"sentTo"`
+	Username *string `json:"username,omitempty"`
+}
+
+// OrganizationEmailRefusal defines model for OrganizationEmailRefusal.
+type OrganizationEmailRefusal struct {
+	// Answer What the mail server answered.
+	Answer       *string `json:"answer,omitempty"`
+	AttemptsLeft *int    `json:"attemptsLeft,omitempty"`
+	Code         string  `json:"code"`
+
+	// Error What to change, in words.
+	Error string `json:"error"`
+}
+
+// OrganizationEmailSender defines model for OrganizationEmailSender.
+type OrganizationEmailSender struct {
+	ConnectionId string  `json:"connectionId"`
+	From         *string `json:"from,omitempty"`
+	FromName     *string `json:"fromName,omitempty"`
+	Host         *string `json:"host,omitempty"`
+
+	// OwnedByPage Made by the settings page, and not a connection chosen there.
+	OwnedByPage bool `json:"ownedByPage"`
+	Port        *int `json:"port,omitempty"`
+
+	// Readable False when the connection or its password cannot be read; the rest is then absent.
+	Readable bool    `json:"readable"`
+	Username *string `json:"username,omitempty"`
+}
+
+// OrganizationEmailUpdate defines model for OrganizationEmailUpdate.
+type OrganizationEmailUpdate struct {
+	ConnectionId *string `json:"connectionId,omitempty"`
+
+	// ReplyTo Empty removes it.
+	ReplyTo *string `json:"replyTo,omitempty"`
+	Smtp    *struct {
+		From     string  `json:"from"`
+		FromName *string `json:"fromName,omitempty"`
+		Host     string  `json:"host"`
+
+		// Password Empty keeps the stored one, for the same host and user name.
+		Password *string `json:"password,omitempty"`
+		Port     int     `json:"port"`
+		Username string  `json:"username"`
+	} `json:"smtp,omitempty"`
+}
+
 // PendingDeletion defines model for PendingDeletion.
 type PendingDeletion struct {
 	// DeletesOn when the account is deleted if nothing changes

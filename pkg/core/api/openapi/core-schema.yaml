@@ -740,6 +740,118 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MailSenderGroup"
+    OrganizationEmailSender:
+      type: object
+      required: [connectionId, ownedByPage, readable]
+      properties:
+        connectionId:
+          type: string
+        ownedByPage:
+          description: Made by the settings page, and not a connection chosen there.
+          type: boolean
+        readable:
+          description: False when the connection or its password cannot be read; the rest is then absent.
+          type: boolean
+        host:
+          type: string
+        port:
+          type: integer
+        username:
+          type: string
+        from:
+          type: string
+        fromName:
+          type: string
+    OrganizationEmailPending:
+      allOf:
+        - $ref: "#/components/schemas/OrganizationEmailSender"
+        - type: object
+          required: [sentTo, expiresAt]
+          properties:
+            sentTo:
+              type: string
+            expiresAt:
+              type: string
+              format: date-time
+    OrganizationEmail:
+      type: object
+      required: [platformFrom, connections]
+      properties:
+        platformFrom:
+          type: string
+        current:
+          $ref: "#/components/schemas/OrganizationEmailSender"
+        pending:
+          $ref: "#/components/schemas/OrganizationEmailPending"
+        replyTo:
+          type: string
+        connections:
+          description: Email accounts the organization already has.
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationEmailConnection"
+        dns:
+          $ref: "#/components/schemas/OrganizationEmailDns"
+    OrganizationEmailConnection:
+      type: object
+      required: [id, name, from]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        from:
+          type: string
+    OrganizationEmailDns:
+      description: Whether the sender's domain says who may send for it. Absent when DNS did not answer.
+      type: object
+      required: [domain, spf, dmarc]
+      properties:
+        domain:
+          type: string
+        spf:
+          type: boolean
+        dmarc:
+          type: boolean
+    OrganizationEmailUpdate:
+      type: object
+      properties:
+        smtp:
+          type: object
+          required: [host, port, username, from]
+          properties:
+            host:
+              type: string
+            port:
+              type: integer
+            username:
+              type: string
+            password:
+              description: Empty keeps the stored one, for the same host and user name.
+              type: string
+            from:
+              type: string
+            fromName:
+              type: string
+        connectionId:
+          type: string
+        replyTo:
+          description: Empty removes it.
+          type: string
+    OrganizationEmailRefusal:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          description: What to change, in words.
+          type: string
+        code:
+          type: string
+        answer:
+          description: What the mail server answered.
+          type: string
+        attemptsLeft:
+          type: integer
     ActivityRef:
       type: object
       required: [kind, id]

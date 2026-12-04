@@ -7,7 +7,41 @@ package repository
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const connectionCarriesOrganizationEmail = `-- name: ConnectionCarriesOrganizationEmail :one
+SELECT EXISTS (SELECT 1 FROM core_organization_email WHERE tenant_id = $1
+    AND (connection_id = $2::text OR (pending_id = $2::text AND pending_expires_at > now())))
+`
+
+type ConnectionCarriesOrganizationEmailParams struct {
+	TenantID     string `json:"tenant_id"`
+	ConnectionID string `json:"connection_id"`
+}
+
+func (q *Queries) ConnectionCarriesOrganizationEmail(ctx context.Context, arg ConnectionCarriesOrganizationEmailParams) (bool, error) {
+	row := q.db.QueryRow(ctx, connectionCarriesOrganizationEmail, arg.TenantID, arg.ConnectionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const forgetOwnedConnection = `-- name: ForgetOwnedConnection :exec
+UPDATE core_organization_email SET owned_ids = array_remove(owned_ids, $1::text)
+WHERE tenant_id = $2
+`
+
+type ForgetOwnedConnectionParams struct {
+	ConnectionID string `json:"connection_id"`
+	TenantID     string `json:"tenant_id"`
+}
+
+func (q *Queries) ForgetOwnedConnection(ctx context.Context, arg ForgetOwnedConnectionParams) error {
+	_, err := q.db.Exec(ctx, forgetOwnedConnection, arg.ConnectionID, arg.TenantID)
+	return err
+}
 
 const getOrganizationEmail = `-- name: GetOrganizationEmail :one
 SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at FROM core_organization_email WHERE tenant_id = $1
@@ -32,4 +66,90 @@ func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (Co
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getUserAddress = `-- name: GetUserAddress :one
+SELECT email::text FROM core_users WHERE id = $1 AND email IS NOT NULL
+`
+
+func (q *Queries) GetUserAddress(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getUserAddress, id)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
+const lockOrganizationEmail = `-- name: LockOrganizationEmail :one
+INSERT INTO core_organization_email (tenant_id, updated_by) VALUES ($1, $2)
+ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
+RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at
+`
+
+type LockOrganizationEmailParams struct {
+	TenantID  string `json:"tenant_id"`
+	UpdatedBy string `json:"updated_by"`
+}
+
+// The organization's row, made if there is none, until the transaction ends.
+func (q *Queries) LockOrganizationEmail(ctx context.Context, arg LockOrganizationEmailParams) (CoreOrganizationEmail, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationEmail, arg.TenantID, arg.UpdatedBy)
+	var i CoreOrganizationEmail
+	err := row.Scan(
+		&i.TenantID,
+		&i.ConnectionID,
+		&i.PendingID,
+		&i.PendingCodeHmac,
+		&i.PendingExpiresAt,
+		&i.PendingAttempts,
+		&i.OwnedIds,
+		&i.ReplyTo,
+		&i.ConfirmedAt,
+		&i.TestsSince,
+		&i.TestsSent,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const saveOrganizationEmail = `-- name: SaveOrganizationEmail :exec
+UPDATE core_organization_email SET
+    connection_id = $1, pending_id = $2, pending_code_hmac = $3,
+    pending_expires_at = $4, pending_attempts = $5, owned_ids = $6,
+    reply_to = $7, confirmed_at = $8, tests_since = $9, tests_sent = $10,
+    updated_by = $11
+WHERE tenant_id = $12
+`
+
+type SaveOrganizationEmailParams struct {
+	ConnectionID     pgtype.Text        `json:"connection_id"`
+	PendingID        pgtype.Text        `json:"pending_id"`
+	PendingCodeHmac  []byte             `json:"pending_code_hmac"`
+	PendingExpiresAt pgtype.Timestamptz `json:"pending_expires_at"`
+	PendingAttempts  int32              `json:"pending_attempts"`
+	OwnedIds         []string           `json:"owned_ids"`
+	ReplyTo          pgtype.Text        `json:"reply_to"`
+	ConfirmedAt      pgtype.Timestamptz `json:"confirmed_at"`
+	TestsSince       pgtype.Timestamptz `json:"tests_since"`
+	TestsSent        int32              `json:"tests_sent"`
+	UpdatedBy        string             `json:"updated_by"`
+	TenantID         string             `json:"tenant_id"`
+}
+
+func (q *Queries) SaveOrganizationEmail(ctx context.Context, arg SaveOrganizationEmailParams) error {
+	_, err := q.db.Exec(ctx, saveOrganizationEmail,
+		arg.ConnectionID,
+		arg.PendingID,
+		arg.PendingCodeHmac,
+		arg.PendingExpiresAt,
+		arg.PendingAttempts,
+		arg.OwnedIds,
+		arg.ReplyTo,
+		arg.ConfirmedAt,
+		arg.TestsSince,
+		arg.TestsSent,
+		arg.UpdatedBy,
+		arg.TenantID,
+	)
+	return err
 }

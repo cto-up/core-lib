@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	netmail "net/mail"
+	"net/textproto"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
+	"github.com/cto-up/core-lib/pkg/shared/egress"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 )
 
@@ -141,6 +143,27 @@ func classify(err error, composeFailed bool) outcome {
 		return outcome{status: StatusFailed, errorClass: "auth"}
 	}
 	return outcome{status: StatusFailed, errorClass: "dial"}
+}
+
+// Refusal is why an email did not leave: its error class in the delivery log,
+// and what the mail server answered, "" when it said nothing.
+func Refusal(err error) (class, answer string) {
+	if errors.Is(err, ErrSuppressed) || errors.Is(err, ErrSenderStopped) {
+		return suppressedOutcome(err).errorClass, ""
+	}
+	if errors.Is(err, egress.ErrRefused) {
+		return "host_refused", ""
+	}
+	o := classify(err, false)
+	var smtp *textproto.Error
+	if errors.As(err, &smtp) {
+		return o.errorClass, smtp.Error()
+	}
+	var se *mail.SendError
+	if errors.As(err, &se) {
+		return o.errorClass, se.Error()
+	}
+	return o.errorClass, ""
 }
 
 func rejectedClass(r mail.SendErrReason) string {

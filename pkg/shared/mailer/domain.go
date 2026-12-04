@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 )
 
 // dnsTimeout bounds a lookup somebody is waiting for.
@@ -47,6 +50,52 @@ func domainReceivesMail(ctx context.Context, r mailResolver, domain string) (boo
 		return false, nil
 	}
 	return len(hosts) > 0, err
+}
+
+// DomainRecords says whether a domain tells receivers who may send for it.
+// Without them, much of its email goes to spam.
+type DomainRecords struct {
+	Domain     string
+	SPF, DMARC bool
+}
+
+type txtResolver interface {
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+}
+
+// LookupDomainRecords is an error when DNS did not say.
+func LookupDomainRecords(ctx context.Context, domain string) (DomainRecords, error) {
+	return lookupDomainRecords(ctx, net.DefaultResolver, domain)
+}
+
+func lookupDomainRecords(ctx context.Context, r txtResolver, domain string) (DomainRecords, error) {
+	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
+	defer cancel()
+	out := DomainRecords{Domain: domain}
+	ascii, err := idna.Lookup.ToASCII(domain)
+	if err != nil {
+		return out, err
+	}
+	has := func(name, prefix string) (bool, error) {
+		records, err := r.LookupTXT(ctx, name+".")
+		if err != nil && !isNotFound(err) {
+			return false, err
+		}
+		return slices.ContainsFunc(records, func(s string) bool {
+			return strings.HasPrefix(strings.ToLower(strings.TrimSpace(s)), prefix)
+		}), nil
+	}
+	if out.SPF, err = has(ascii, "v=spf1"); err != nil {
+		return out, err
+	}
+	if out.DMARC, err = has("_dmarc."+ascii, "v=dmarc1"); err != nil || out.DMARC {
+		return out, err
+	}
+	// RFC 7489 §6.6.3: a subdomain falls under its organizational domain.
+	if parent, perr := publicsuffix.EffectiveTLDPlusOne(ascii); perr == nil && parent != ascii {
+		out.DMARC, err = has("_dmarc."+parent, "v=dmarc1")
+	}
+	return out, err
 }
 
 func isNotFound(err error) bool {

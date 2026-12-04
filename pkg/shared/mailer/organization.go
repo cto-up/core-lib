@@ -8,21 +8,63 @@ import (
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/cto-up/core-lib/pkg/core/db/repository"
 )
 
-// ConnectionAccount reads a tenant's email_smtp connection.
-type ConnectionAccount func(ctx context.Context, tenantID, connectionID string) (Account, error)
+// Connections is where a product keeps its organizations' email_smtp
+// connections. core-lib cannot import the store, so the product registers it.
+type Connections interface {
+	// Account is ErrNoConnection for an id that is not an email account the
+	// whole organization may use.
+	Account(ctx context.Context, tenantID, id string) (Account, error)
+	List(ctx context.Context, tenantID string) ([]Connection, error)
+	Create(ctx context.Context, tenantID, userID string, a Account) (id string, err error)
+	Delete(ctx context.Context, tenantID, id string) error
+}
 
-var connectionAccounts atomic.Pointer[ConnectionAccount]
+// Connection is an email account an organization already has.
+type Connection struct {
+	ID, Name, From string
+}
 
-// RegisterConnectionAccounts plugs the product's connection store in. Called
-// at boot; without it every organization uses the platform's sender.
-func RegisterConnectionAccounts(f ConnectionAccount) {
-	if f == nil {
-		connectionAccounts.Store(nil)
+// ErrNoConnection is an id no email account answers to.
+var ErrNoConnection = errors.New("there is no such email account")
+
+type connectionsBox struct{ Connections }
+
+var connections atomic.Pointer[connectionsBox]
+
+// RegisterConnections plugs the product's connection store in. Called at boot;
+// without it every organization uses the platform's sender.
+func RegisterConnections(c Connections) {
+	if c == nil {
+		connections.Store(nil)
 		return
 	}
-	connectionAccounts.Store(&f)
+	connections.Store(&connectionsBox{c})
+}
+
+// RegisteredConnections is nil when the product has no connection store.
+func RegisteredConnections() Connections {
+	if box := connections.Load(); box != nil {
+		return box.Connections
+	}
+	return nil
+}
+
+// ErrConnectionInUse refuses to delete the account an organization's email
+// leaves by.
+var ErrConnectionInUse = errors.New("your organization's email leaves by this connection: change it in Organization email first")
+
+// ConnectionInUse reports whether an organization's email leaves by a
+// connection, or is about to.
+func ConnectionInUse(ctx context.Context, tenantID, id string) (bool, error) {
+	log := installed.Load()
+	if log == nil {
+		return false, nil
+	}
+	return log.store.ConnectionCarriesOrganizationEmail(ctx, repository.ConnectionCarriesOrganizationEmailParams{TenantID: tenantID, ConnectionID: id})
 }
 
 // ErrAccountUnavailable is an organization's account that cannot be read.
@@ -46,7 +88,7 @@ func SendSystem(ctx context.Context, m Message) error {
 }
 
 func systemSender(ctx context.Context, m Message) (Account, string, error) {
-	accounts, log := connectionAccounts.Load(), installed.Load()
+	accounts, log := RegisteredConnections(), installed.Load()
 	if accounts == nil || log == nil || m.TenantID == "" || !usesOrganizationAccount(m.Kind) {
 		return SystemAccount(), "", nil
 	}
@@ -61,7 +103,7 @@ func systemSender(ctx context.Context, m Message) (Account, string, error) {
 		return SystemAccount(), chosen.ReplyTo.String, nil
 	}
 	id := chosen.ConnectionID.String
-	a, err := (*accounts)(ctx, m.TenantID, id)
+	a, err := accounts.Account(ctx, m.TenantID, id)
 	a.Ref = id
 	if err != nil {
 		return a, "", fmt.Errorf("%w: %w", ErrAccountUnavailable, err)

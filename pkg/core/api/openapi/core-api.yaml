@@ -229,6 +229,10 @@ paths:
     $ref: "./parts/admin/email-delivery-write-again-path.yaml"
   /superadmin-api/v1/email-deliveries/summary:
     $ref: "./parts/admin/super-admin-email-deliveries-summary-path.yaml"
+  /api/v1/organization-email:
+    $ref: "./parts/admin/organization-email-path.yaml"
+  /api/v1/organization-email/confirm:
+    $ref: "./parts/admin/organization-email-confirm-path.yaml"
   /superadmin-api/v1/mail-sender:
     $ref: "./parts/admin/super-admin-mail-sender-path.yaml"
   /public-api/v1/mail-events/{secret}:
