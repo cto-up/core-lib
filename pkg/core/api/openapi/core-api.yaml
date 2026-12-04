@@ -29,6 +29,8 @@ paths:
   # auth
   /public-api/v1/auth/recovery:
     $ref: "./parts/auth/recovery-path.yaml"
+  /public-api/v1/auth/challenge:
+    $ref: "./parts/auth/challenge-path.yaml"
   /public-api/v1/auth/identify:
     $ref: "./parts/auth/identify-path.yaml"
   /public-api/v1/auth/social/complete:

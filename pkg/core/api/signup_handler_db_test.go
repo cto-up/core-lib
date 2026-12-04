@@ -104,7 +104,7 @@ func TestIdentifyUser_AFailedSignUpCanBeRetriedAtOnce(t *testing.T) {
 	signupTenant(t, store, "retrytenant")
 	mailer := &signupMailer{}
 	users := &signupUsers{createFailures: 1}
-	uh := &UserHandler{store: store, authProvider: signupProvider{client: mailer}, userService: users}
+	uh := &UserHandler{store: store, authProvider: signupProvider{client: mailer}, userService: users, mailGuard: openGuard{}}
 
 	require.Equal(t, http.StatusInternalServerError, identify(uh, "retrytenant", "retry@example.com"))
 	require.Equal(t, http.StatusOK, identify(uh, "retrytenant", "retry@example.com"))
@@ -120,7 +120,7 @@ func TestIdentifyUser_ASecondTenantIsNotSwallowedByTheFirstsCooldown(t *testing.
 	signupTenant(t, store, "tenantb")
 	mailer := &signupMailer{}
 	users := &signupUsers{}
-	uh := &UserHandler{store: store, authProvider: signupProvider{client: mailer}, userService: users}
+	uh := &UserHandler{store: store, authProvider: signupProvider{client: mailer}, userService: users, mailGuard: openGuard{}}
 
 	require.Equal(t, http.StatusOK, identify(uh, "tenanta", "both@example.com"))
 	users.existing = &core.User{Id: "user-both", Email: "both@example.com"}
@@ -149,7 +149,7 @@ func TestSignup_AFailedWelcomeMailStillCompletesTheSignUp(t *testing.T) {
 	store := testutils.NewTestStore(t)
 	signupTenant(t, store, "mailfail")
 	users := &signupUsersWithCallback{signupUsers: &signupUsers{}}
-	uh := &UserHandler{store: store, authProvider: signupProvider{client: &signupMailer{}}, userService: users}
+	uh := &UserHandler{store: store, authProvider: signupProvider{client: &signupMailer{}}, userService: users, mailGuard: openGuard{}}
 
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

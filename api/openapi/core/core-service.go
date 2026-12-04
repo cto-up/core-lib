@@ -474,6 +474,9 @@ type HandleRecoveryParams struct {
 type ResetPasswordRequestJSONBody struct {
 	// Email email
 	Email openapi_types.Email `json:"email"`
+
+	// Proof The solved check against bots (GET /public-api/v1/auth/challenge).
+	Proof *string `json:"proof,omitempty"`
 }
 
 // GetTenantBackgroundParams defines parameters for GetTenantBackground.
@@ -994,6 +997,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/users/{userid}/status)
 	UpdateUserStatus(c *gin.Context, userid string)
+	// The check against bots a browser solves before a public form sends an email
+	// (GET /public-api/v1/auth/challenge)
+	GetAuthChallenge(c *gin.Context)
 	// Identify user and initiate authentication flow
 	// (POST /public-api/v1/auth/identify)
 	IdentifyUser(c *gin.Context)
@@ -3266,6 +3272,19 @@ func (siw *ServerInterfaceWrapper) UpdateUserStatus(c *gin.Context) {
 	siw.Handler.UpdateUserStatus(c, userid)
 }
 
+// GetAuthChallenge operation middleware
+func (siw *ServerInterfaceWrapper) GetAuthChallenge(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetAuthChallenge(c)
+}
+
 // IdentifyUser operation middleware
 func (siw *ServerInterfaceWrapper) IdentifyUser(c *gin.Context) {
 
@@ -4799,6 +4818,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/users/:userid/roles/:role/assign", wrapper.AssignRole)
 	router.POST(options.BaseURL+"/api/v1/users/:userid/roles/:role/unassign", wrapper.UnassignRole)
 	router.POST(options.BaseURL+"/api/v1/users/:userid/status", wrapper.UpdateUserStatus)
+	router.GET(options.BaseURL+"/public-api/v1/auth/challenge", wrapper.GetAuthChallenge)
 	router.POST(options.BaseURL+"/public-api/v1/auth/identify", wrapper.IdentifyUser)
 	router.GET(options.BaseURL+"/public-api/v1/auth/recovery", wrapper.HandleRecovery)
 	router.POST(options.BaseURL+"/public-api/v1/auth/social/complete", wrapper.CompleteSocialSignIn)

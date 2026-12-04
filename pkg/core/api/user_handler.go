@@ -32,6 +32,7 @@ type UserHandler struct {
 	userService              access.UserService
 	emailVerificationService *service.EmailVerificationService
 	fileService              *fileservice.FileService
+	mailGuard                publicMailGuard
 }
 
 func NewUserHandler(store *db.Store, authProvider auth.AuthProvider) *UserHandler {
@@ -44,6 +45,7 @@ func NewUserHandler(store *db.Store, authProvider auth.AuthProvider) *UserHandle
 		userService:              userService,
 		fileService:              fileService,
 		emailVerificationService: emailVerificationService,
+		mailGuard:                newMailGuard(store),
 	}
 	return handler
 }
@@ -335,7 +337,8 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Email string `json:"email"`
+		Email string  `json:"email"`
+		Proof *string `json:"proof"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		logger.Err(err).Msg("Failed to bind JSON")
@@ -343,6 +346,9 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		return
 	}
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if !uh.guardPublicMail(c, req.Proof, req.Email, false) {
+		return
+	}
 
 	baseAuthClient, err := uh.authProvider.GetAuthClientForSubdomain(c, subdomain)
 	if err != nil {
@@ -411,6 +417,9 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 	if err := c.BindJSON(&req); err != nil {
 		logger.Err(err).Msg("Failed to bind JSON")
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if !uh.guardPublicMail(c, req.Proof, strings.ToLower(strings.TrimSpace(string(req.Email))), true) {
 		return
 	}
 	welcomeURL, err := getWelcomeEmailURL(c, tenant.Subdomain)
@@ -699,6 +708,9 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 		logger.Error().Str("tenantID", tenantID.(string)).Msg("Signup not allowed for tenant")
 		// POLA: return 200 as requested
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": "Signup not allowed"})
+		return
+	}
+	if !uh.guardPublicMail(c, req.Proof, string(req.Email), true) {
 		return
 	}
 

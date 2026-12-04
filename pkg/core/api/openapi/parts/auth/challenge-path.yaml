@@ -1,0 +1,17 @@
+get:
+  summary: The check against bots a browser solves before a public form sends an email
+  description: >
+    Find the number between 0 and maxNumber for which the SHA-256 of
+    `salt + ":" + number`, in hexadecimal, is `challenge`. The proof is the
+    base64 of the JSON {salt, challenge, signature, number}; it works once and
+    for ten minutes.
+  operationId: getAuthChallenge
+  tags:
+    - auth
+  responses:
+    "200":
+      description: A new challenge
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/AuthChallenge"

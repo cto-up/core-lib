@@ -2,9 +2,6 @@ package mailer
 
 import (
 	"context"
-	"crypto/hkdf"
-	"crypto/hmac"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	netmail "net/mail"
@@ -79,13 +76,7 @@ func RecipientHMAC(tenantID, address string) ([]byte, error) {
 }
 
 func recipientHMAC(secret []byte, tenantID, address string) ([]byte, error) {
-	key, err := hkdf.Key(sha256.New, secret, []byte(tenantID), "email-recipient", 32)
-	if err != nil {
-		return nil, err
-	}
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(NormalizeAddress(address)))
-	return mac.Sum(nil), nil
+	return util.KeyedHash(secret, tenantID, "email-recipient", NormalizeAddress(address))
 }
 
 // NormalizeAddress strips a display name and case, so "Ana <ANA@x.test>" and

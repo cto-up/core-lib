@@ -23,11 +23,16 @@ post:
               message:
                 type: string
     "400":
-      description: Invalid request
+      description: >
+        Invalid request. `code` is check_failed (the check against bots) or
+        address_unreachable (the domain receives no email).
       content:
         application/json:
           schema:
             $ref: "../../core-schema.yaml#/components/schemas/ErrorSchema"
+    "429":
+      description: >
+        Too many addresses from this network: {code: too_many_addresses, retryAfterMinutes}
     "500":
       description: Internal server error
       content:

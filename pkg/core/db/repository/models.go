@@ -99,6 +99,11 @@ type CoreGlobalConfig struct {
 	UpdatedAt time.Time   `json:"updated_at"`
 }
 
+type CoreHumanChecksUsed struct {
+	ID        string    `json:"id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 type CoreMigration struct {
 	Version int64 `json:"version"`
 	Dirty   bool  `json:"dirty"`
@@ -112,6 +117,12 @@ type CorePersonalDataAccessLog struct {
 	Resource      string      `json:"resource"`
 	ResourceID    pgtype.Text `json:"resource_id"`
 	AccessedAt    time.Time   `json:"accessed_at"`
+}
+
+type CorePublicMailNetwork struct {
+	NetworkHash []byte    `json:"network_hash"`
+	EmailHash   []byte    `json:"email_hash"`
+	FirstAt     time.Time `json:"first_at"`
 }
 
 type CoreRole struct {

@@ -279,6 +279,14 @@ type ActivityRef struct {
 	Kind string `json:"kind"`
 }
 
+// AuthChallenge defines model for AuthChallenge.
+type AuthChallenge struct {
+	Challenge string `json:"challenge"`
+	MaxNumber int    `json:"maxNumber"`
+	Salt      string `json:"salt"`
+	Signature string `json:"signature"`
+}
+
 // BasicEntity defines model for BasicEntity.
 type BasicEntity struct {
 	Icon *string            `json:"icon,omitempty"`
@@ -463,6 +471,9 @@ type HealthResponseStatus string
 type Identify struct {
 	Email openapi_types.Email `json:"email"`
 
+	// Proof The solved check against bots (GET /public-api/v1/auth/challenge).
+	Proof *string `json:"proof,omitempty"`
+
 	// ReturnTo Where the emailed link lands once the password is set — an app path (`/lms/courses/x`) or an absolute URL on the caller's base domain. Anything else is dropped silently and the link lands on the default home.
 	ReturnTo *string `json:"returnTo,omitempty"`
 }
@@ -618,6 +629,9 @@ type NewSignUp struct {
 	Function    *string `json:"function,omitempty"`
 	Name        string  `json:"name"`
 	PhoneNumber *string `json:"phoneNumber,omitempty"`
+
+	// Proof The solved check against bots (GET /public-api/v1/auth/challenge).
+	Proof *string `json:"proof,omitempty"`
 }
 
 // NewTenant defines model for NewTenant.

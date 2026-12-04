@@ -20,6 +20,18 @@ components:
     # Users
     Identify:
       $ref: "./parts/auth/identify-schema.yaml"
+    AuthChallenge:
+      type: object
+      required: [salt, challenge, signature, maxNumber]
+      properties:
+        salt:
+          type: string
+        challenge:
+          type: string
+        signature:
+          type: string
+        maxNumber:
+          type: integer
     SocialSignInResult:
       $ref: "./parts/auth/social-complete-schema.yaml"
     # Self-service membership lifecycle (ADR 040 in the LMS repo).
@@ -343,6 +355,9 @@ components:
           type: string
         company:
           type: string
+        proof:
+          type: string
+          description: The solved check against bots (GET /public-api/v1/auth/challenge).
     NewUser:
       type: object
       required:

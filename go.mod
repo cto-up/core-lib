@@ -9,6 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.36.3
 	github.com/aws/aws-sdk-go-v2/config v1.29.4
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.78.2
+	github.com/emersion/go-message v0.18.2
 	github.com/getsentry/sentry-go v0.48.0
 	github.com/getsentry/sentry-go/gin v0.48.0
 	github.com/gin-gonic/gin v1.10.0
@@ -26,6 +27,7 @@ require (
 	github.com/stretchr/testify v1.11.1
 	github.com/tavsec/gin-healthcheck v1.6.3
 	github.com/testcontainers/testcontainers-go v0.35.0
+	github.com/wneessen/go-mail v0.8.1
 	go.opentelemetry.io/otel v1.45.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.45.0
 	go.opentelemetry.io/otel/sdk v1.45.0
@@ -36,11 +38,6 @@ require (
 	google.golang.org/api v0.264.0
 	google.golang.org/protobuf v1.36.11
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
-)
-
-require (
-	github.com/emersion/go-message v0.18.2 // indirect
-	github.com/wneessen/go-mail v0.8.1 // indirect
 )
 
 require (
