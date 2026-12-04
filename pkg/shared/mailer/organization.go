@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 	"sync/atomic"
 
@@ -100,6 +101,13 @@ func SendSystem(ctx context.Context, m Message) error {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrOrganizationAccount, err)
+}
+
+// SystemSender is whom SendSystem sends an organization's email of that kind
+// from, for a product that writes the address elsewhere too.
+func SystemSender(ctx context.Context, tenantID, kind string) (mail.Address, error) {
+	a, _, err := systemSender(ctx, Message{TenantID: tenantID, Kind: kind})
+	return mail.Address{Name: a.FromName, Address: a.From}, err
 }
 
 func systemSender(ctx context.Context, m Message) (Account, string, error) {
