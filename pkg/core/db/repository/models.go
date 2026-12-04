@@ -146,6 +146,10 @@ type CoreOrganizationEmail struct {
 	LastAnswer       pgtype.Text        `json:"last_answer"`
 	NotSent          int32              `json:"not_sent"`
 	AlertedAt        pgtype.Timestamptz `json:"alerted_at"`
+	DailyMax         pgtype.Int4        `json:"daily_max"`
+	SentOn           pgtype.Date        `json:"sent_on"`
+	SentToday        int32              `json:"sent_today"`
+	LimitToldOn      pgtype.Date        `json:"limit_told_on"`
 }
 
 type CorePersonalDataAccessLog struct {

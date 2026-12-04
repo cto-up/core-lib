@@ -361,7 +361,8 @@ func (a Account) Client() (*mail.Client, error) {
 // Compose separately only when the message itself is under test.
 //
 // Recipients that must not be written to now are left out; when nobody is left,
-// the error says why: ErrSenderStopped or a *SuppressedError.
+// the error says why: ErrSenderStopped or a *SuppressedError. Nobody is written to
+// above an organization's daily limit: ErrDailyLimit.
 func Send(ctx context.Context, a Account, m Message) error {
 	m, withheld := withhold(ctx, a, m)
 	if withheld != nil && len(m.To) == 0 {
@@ -388,9 +389,15 @@ func Send(ctx context.Context, a Account, m Message) error {
 		// relay puts on the email.
 		msg.SetGenHeader("X-Mailin-custom", msg.GetMessageID())
 	}
+	undo, err := reserve(ctx, a, m)
+	if err != nil {
+		recordOutcome(ctx, a, m, recipients(m), "", suppressedOutcome(err))
+		return err
+	}
 	err = client.DialAndSendWithContext(ctx, msg)
 	record(ctx, a, m, msg.GetMessageID(), err, false)
 	if err != nil {
+		undo()
 		return fmt.Errorf("send through %s: %w", a.Host, err)
 	}
 	return nil

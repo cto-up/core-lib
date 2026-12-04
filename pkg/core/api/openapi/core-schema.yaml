@@ -779,7 +779,7 @@ components:
               format: date-time
     OrganizationEmail:
       type: object
-      required: [platformFrom, connections]
+      required: [platformFrom, connections, sentToday]
       properties:
         platformFrom:
           type: string
@@ -798,6 +798,12 @@ components:
           $ref: "#/components/schemas/OrganizationEmailDns"
         health:
           $ref: "#/components/schemas/OrganizationEmailHealth"
+        dailyMax:
+          description: Emails a day by the organization's own account, one per recipient. Absent for no limit.
+          type: integer
+        sentToday:
+          description: Since midnight UTC, by the organization's own account.
+          type: integer
     OrganizationEmailHealth:
       description: Present with an account of the organization's own.
       type: object
@@ -864,6 +870,9 @@ components:
         replyTo:
           description: Empty removes it.
           type: string
+        dailyMax:
+          description: 0 removes the limit.
+          type: integer
     OrganizationEmailRefusal:
       type: object
       required: [error, code]

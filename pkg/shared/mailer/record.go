@@ -149,7 +149,7 @@ func classify(err error, composeFailed bool) outcome {
 // Refusal is why an email did not leave: its error class in the delivery log,
 // and what the mail server answered, "" when it said nothing.
 func Refusal(err error) (class, answer string) {
-	if errors.Is(err, ErrSuppressed) || errors.Is(err, ErrSenderStopped) {
+	if errors.Is(err, ErrSuppressed) || errors.Is(err, ErrSenderStopped) || errors.Is(err, ErrDailyLimit) {
 		return suppressedOutcome(err).errorClass, ""
 	}
 	if errors.Is(err, egress.ErrRefused) {

@@ -39,6 +39,9 @@ func emailOutcomeOf(err error) emailOutcome {
 	if errors.Is(err, mailer.ErrSenderStopped) {
 		return emailOutcome{EmailError: err.Error(), EmailCode: "sender_stopped"}
 	}
+	if errors.Is(err, mailer.ErrDailyLimit) {
+		return emailOutcome{EmailError: err.Error(), EmailCode: "daily_limit"}
+	}
 	if err != nil {
 		return emailOutcome{EmailError: err.Error()}
 	}

@@ -28,6 +28,7 @@ const (
 	organizationEmailCodeLife = time.Hour
 	organizationEmailAttempts = 5
 	organizationEmailTests    = 5 // an hour
+	organizationEmailMostADay = 1_000_000
 )
 
 // OrganizationEmailRefusal is a change that was not made, in words an
@@ -78,6 +79,8 @@ type OrganizationEmail struct {
 	DNS         *mailer.DomainRecords
 	// Health is nil with the platform's sender.
 	Health *OrganizationEmailHealth
+	// DailyMax is 0 without a limit. SentToday is of the organization's own account.
+	DailyMax, SentToday int
 }
 
 // OrganizationEmailHealth is whether the organization's own account sends.
@@ -111,6 +114,10 @@ func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (Or
 		return out, fmt.Errorf("organization email: %w", err)
 	}
 	out.ReplyTo, out.Health = row.ReplyTo.String, healthOf(row)
+	out.DailyMax = int(row.DailyMax.Int32)
+	if mailer.SameDay(row.SentOn, mailer.Day(s.now())) {
+		out.SentToday = int(row.SentToday)
+	}
 	if out.Current = sender(ctx, row, row.ConnectionID); out.Current != nil && row.ConfirmedAt.Valid {
 		out.Current.Since = &row.ConfirmedAt.Time
 	}
@@ -183,6 +190,25 @@ func setReplyTo(ctx context.Context, tx pgx.Tx, row *repository.CoreOrganization
 	changes := map[string][2]any{"replyTo": {row.ReplyTo.String, replyTo}}
 	row.ReplyTo = nullText(replyTo)
 	return recordOrganizationEmail(ctx, tx, row.TenantID, "reply_to_changed", changes)
+}
+
+// SetDailyMax limits how many emails a day leave by the organization's own
+// account; 0 removes the limit.
+func (s *OrganizationEmailService) SetDailyMax(ctx context.Context, tenantID, userID string, limit int) error {
+	if limit < 0 || limit > organizationEmailMostADay {
+		return refused("daily_max_invalid", "Give a number of emails from 1 to 1,000,000, or nothing for no limit.")
+	}
+	return s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+		if !row.ConnectionID.Valid {
+			return refused("daily_max_platform", "A daily limit needs your own mail server.")
+		}
+		if int(row.DailyMax.Int32) == limit {
+			return nil
+		}
+		changes := map[string][2]any{"dailyMax": {row.DailyMax.Int32, limit}}
+		row.DailyMax = pgtype.Int4{Int32: int32(limit), Valid: limit > 0}
+		return recordOrganizationEmail(ctx, tx, tenantID, "daily_max_changed", changes)
+	})
 }
 
 func validReplyTo(s string) (string, error) {
@@ -392,6 +418,11 @@ func (s *OrganizationEmailService) Confirm(ctx context.Context, tenantID, userID
 		if err := forgetHealth(ctx, tx, *row); err != nil {
 			return err
 		}
+		// Workflows and agents may have sent by it already.
+		if row.SentToday, err = mailer.SentToday(ctx, repository.New(tx), tenantID, row.PendingID.String, s.now()); err != nil {
+			return fmt.Errorf("organization email: %w", err)
+		}
+		row.SentOn = mailer.Day(s.now())
 		changes := map[string][2]any{"connection": {row.ConnectionID.String, row.PendingID.String}}
 		row.ConnectionID, row.ConfirmedAt = row.PendingID, pgtype.Timestamptz{Time: s.now(), Valid: true}
 		clearPending(row)
@@ -417,7 +448,7 @@ func (s *OrganizationEmailService) Reset(ctx context.Context, tenantID, userID s
 			return err
 		}
 		changes := map[string][2]any{"connection": {row.ConnectionID.String, nil}}
-		row.ConnectionID, row.ConfirmedAt = pgtype.Text{}, pgtype.Timestamptz{}
+		row.ConnectionID, row.ConfirmedAt, row.DailyMax = pgtype.Text{}, pgtype.Timestamptz{}, pgtype.Int4{}
 		clearPending(row)
 		return recordOrganizationEmail(ctx, tx, tenantID, "removed", changes)
 	})
@@ -454,6 +485,7 @@ func (s *OrganizationEmailService) change(ctx context.Context, tenantID, userID 
 		TenantID: tenantID, ConnectionID: row.ConnectionID, PendingID: row.PendingID, PendingCodeHmac: row.PendingCodeHmac,
 		PendingExpiresAt: row.PendingExpiresAt, PendingAttempts: row.PendingAttempts, OwnedIds: row.OwnedIds,
 		ReplyTo: row.ReplyTo, ConfirmedAt: row.ConfirmedAt, TestsSince: row.TestsSince, TestsSent: row.TestsSent, UpdatedBy: row.UpdatedBy,
+		DailyMax: row.DailyMax, SentOn: row.SentOn, SentToday: row.SentToday,
 	}); err != nil {
 		return fmt.Errorf("organization email: %w", err)
 	}

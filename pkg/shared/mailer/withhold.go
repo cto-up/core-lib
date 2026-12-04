@@ -99,6 +99,9 @@ func suppressedOutcome(reason error) outcome {
 	if errors.As(reason, &s) {
 		return outcome{status: StatusSuppressed, errorClass: s.Reason, since: s.Since}
 	}
+	if errors.Is(reason, ErrDailyLimit) {
+		return outcome{status: StatusSuppressed, errorClass: "daily_limit"}
+	}
 	return outcome{status: StatusSuppressed, errorClass: "sender_stopped"}
 }
 

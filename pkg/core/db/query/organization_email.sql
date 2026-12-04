@@ -12,7 +12,7 @@ UPDATE core_organization_email SET
     connection_id = @connection_id, pending_id = @pending_id, pending_code_hmac = @pending_code_hmac,
     pending_expires_at = @pending_expires_at, pending_attempts = @pending_attempts, owned_ids = @owned_ids,
     reply_to = @reply_to, confirmed_at = @confirmed_at, tests_since = @tests_since, tests_sent = @tests_sent,
-    updated_by = @updated_by
+    daily_max = @daily_max, sent_on = @sent_on, sent_today = @sent_today, updated_by = @updated_by
 WHERE tenant_id = @tenant_id;
 
 -- name: ForgetOwnedConnection :exec
@@ -48,3 +48,21 @@ SELECT DISTINCT u.email::text FROM core_user_tenant_memberships m
 JOIN core_users u ON u.id = m.user_id
 WHERE m.tenant_id = @tenant_id AND m.status = 'active' AND u.email IS NOT NULL
   AND m.roles && ARRAY['CUSTOMER_ADMIN', 'ADMIN']::text[];
+
+-- name: LockOrganizationEmailAccount :one
+SELECT daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text FOR UPDATE;
+
+-- name: CountOrganizationEmails :exec
+UPDATE core_organization_email SET sent_on = @today::date, sent_today = @sent_today, limit_told_on = sqlc.narg(limit_told_on)
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text;
+
+-- name: ReleaseOrganizationEmails :exec
+-- Reserved, and then refused by the server.
+UPDATE core_organization_email SET sent_today = GREATEST(sent_today - @released::int, 0)
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text AND sent_on = @today::date;
+
+-- name: CountEmailsByAccount :one
+SELECT count(*) FROM core_email_deliveries
+WHERE tenant_id = @tenant_id::text AND account = @account AND created_at >= @since
+  AND status IN ('accepted', 'bounced', 'complained');

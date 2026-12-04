@@ -58,6 +58,49 @@ func (q *Queries) ConnectionCarriesOrganizationEmail(ctx context.Context, arg Co
 	return exists, err
 }
 
+const countEmailsByAccount = `-- name: CountEmailsByAccount :one
+SELECT count(*) FROM core_email_deliveries
+WHERE tenant_id = $1::text AND account = $2 AND created_at >= $3
+  AND status IN ('accepted', 'bounced', 'complained')
+`
+
+type CountEmailsByAccountParams struct {
+	TenantID string    `json:"tenant_id"`
+	Account  string    `json:"account"`
+	Since    time.Time `json:"since"`
+}
+
+func (q *Queries) CountEmailsByAccount(ctx context.Context, arg CountEmailsByAccountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countEmailsByAccount, arg.TenantID, arg.Account, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOrganizationEmails = `-- name: CountOrganizationEmails :exec
+UPDATE core_organization_email SET sent_on = $1::date, sent_today = $2, limit_told_on = $3
+WHERE tenant_id = $4 AND connection_id = $5::text
+`
+
+type CountOrganizationEmailsParams struct {
+	Today        pgtype.Date `json:"today"`
+	SentToday    int32       `json:"sent_today"`
+	LimitToldOn  pgtype.Date `json:"limit_told_on"`
+	TenantID     string      `json:"tenant_id"`
+	ConnectionID string      `json:"connection_id"`
+}
+
+func (q *Queries) CountOrganizationEmails(ctx context.Context, arg CountOrganizationEmailsParams) error {
+	_, err := q.db.Exec(ctx, countOrganizationEmails,
+		arg.Today,
+		arg.SentToday,
+		arg.LimitToldOn,
+		arg.TenantID,
+		arg.ConnectionID,
+	)
+	return err
+}
+
 const forgetOwnedConnection = `-- name: ForgetOwnedConnection :exec
 UPDATE core_organization_email SET owned_ids = array_remove(owned_ids, $1::text)
 WHERE tenant_id = $2
@@ -74,7 +117,7 @@ func (q *Queries) ForgetOwnedConnection(ctx context.Context, arg ForgetOwnedConn
 }
 
 const getOrganizationEmail = `-- name: GetOrganizationEmail :one
-SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at FROM core_organization_email WHERE tenant_id = $1
+SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email WHERE tenant_id = $1
 `
 
 func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (CoreOrganizationEmail, error) {
@@ -100,6 +143,10 @@ func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (Co
 		&i.LastAnswer,
 		&i.NotSent,
 		&i.AlertedAt,
+		&i.DailyMax,
+		&i.SentOn,
+		&i.SentToday,
+		&i.LimitToldOn,
 	)
 	return i, err
 }
@@ -145,7 +192,7 @@ func (q *Queries) ListTenantAdministrators(ctx context.Context, tenantID string)
 const lockOrganizationEmail = `-- name: LockOrganizationEmail :one
 INSERT INTO core_organization_email (tenant_id, updated_by) VALUES ($1, $2)
 ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
-RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at
+RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on
 `
 
 type LockOrganizationEmailParams struct {
@@ -177,6 +224,39 @@ func (q *Queries) LockOrganizationEmail(ctx context.Context, arg LockOrganizatio
 		&i.LastAnswer,
 		&i.NotSent,
 		&i.AlertedAt,
+		&i.DailyMax,
+		&i.SentOn,
+		&i.SentToday,
+		&i.LimitToldOn,
+	)
+	return i, err
+}
+
+const lockOrganizationEmailAccount = `-- name: LockOrganizationEmailAccount :one
+SELECT daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email
+WHERE tenant_id = $1 AND connection_id = $2::text FOR UPDATE
+`
+
+type LockOrganizationEmailAccountParams struct {
+	TenantID     string `json:"tenant_id"`
+	ConnectionID string `json:"connection_id"`
+}
+
+type LockOrganizationEmailAccountRow struct {
+	DailyMax    pgtype.Int4 `json:"daily_max"`
+	SentOn      pgtype.Date `json:"sent_on"`
+	SentToday   int32       `json:"sent_today"`
+	LimitToldOn pgtype.Date `json:"limit_told_on"`
+}
+
+func (q *Queries) LockOrganizationEmailAccount(ctx context.Context, arg LockOrganizationEmailAccountParams) (LockOrganizationEmailAccountRow, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationEmailAccount, arg.TenantID, arg.ConnectionID)
+	var i LockOrganizationEmailAccountRow
+	err := row.Scan(
+		&i.DailyMax,
+		&i.SentOn,
+		&i.SentToday,
+		&i.LimitToldOn,
 	)
 	return i, err
 }
@@ -225,13 +305,36 @@ func (q *Queries) OrganizationEmailWorks(ctx context.Context, arg OrganizationEm
 	return err
 }
 
+const releaseOrganizationEmails = `-- name: ReleaseOrganizationEmails :exec
+UPDATE core_organization_email SET sent_today = GREATEST(sent_today - $1::int, 0)
+WHERE tenant_id = $2 AND connection_id = $3::text AND sent_on = $4::date
+`
+
+type ReleaseOrganizationEmailsParams struct {
+	Released     int32       `json:"released"`
+	TenantID     string      `json:"tenant_id"`
+	ConnectionID string      `json:"connection_id"`
+	Today        pgtype.Date `json:"today"`
+}
+
+// Reserved, and then refused by the server.
+func (q *Queries) ReleaseOrganizationEmails(ctx context.Context, arg ReleaseOrganizationEmailsParams) error {
+	_, err := q.db.Exec(ctx, releaseOrganizationEmails,
+		arg.Released,
+		arg.TenantID,
+		arg.ConnectionID,
+		arg.Today,
+	)
+	return err
+}
+
 const saveOrganizationEmail = `-- name: SaveOrganizationEmail :exec
 UPDATE core_organization_email SET
     connection_id = $1, pending_id = $2, pending_code_hmac = $3,
     pending_expires_at = $4, pending_attempts = $5, owned_ids = $6,
     reply_to = $7, confirmed_at = $8, tests_since = $9, tests_sent = $10,
-    updated_by = $11
-WHERE tenant_id = $12
+    daily_max = $11, sent_on = $12, sent_today = $13, updated_by = $14
+WHERE tenant_id = $15
 `
 
 type SaveOrganizationEmailParams struct {
@@ -245,6 +348,9 @@ type SaveOrganizationEmailParams struct {
 	ConfirmedAt      pgtype.Timestamptz `json:"confirmed_at"`
 	TestsSince       pgtype.Timestamptz `json:"tests_since"`
 	TestsSent        int32              `json:"tests_sent"`
+	DailyMax         pgtype.Int4        `json:"daily_max"`
+	SentOn           pgtype.Date        `json:"sent_on"`
+	SentToday        int32              `json:"sent_today"`
 	UpdatedBy        string             `json:"updated_by"`
 	TenantID         string             `json:"tenant_id"`
 }
@@ -261,6 +367,9 @@ func (q *Queries) SaveOrganizationEmail(ctx context.Context, arg SaveOrganizatio
 		arg.ConfirmedAt,
 		arg.TestsSince,
 		arg.TestsSent,
+		arg.DailyMax,
+		arg.SentOn,
+		arg.SentToday,
 		arg.UpdatedBy,
 		arg.TenantID,
 	)

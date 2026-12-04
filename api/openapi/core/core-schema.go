@@ -720,6 +720,9 @@ type OrganizationEmail struct {
 	Connections []OrganizationEmailConnection `json:"connections"`
 	Current     *OrganizationEmailSender      `json:"current,omitempty"`
 
+	// DailyMax Emails a day by the organization's own account, one per recipient. Absent for no limit.
+	DailyMax *int `json:"dailyMax,omitempty"`
+
 	// Dns Whether the sender's domain says who may send for it. Absent when DNS did not answer.
 	Dns *OrganizationEmailDns `json:"dns,omitempty"`
 
@@ -728,6 +731,9 @@ type OrganizationEmail struct {
 	Pending      *OrganizationEmailPending `json:"pending,omitempty"`
 	PlatformFrom string                    `json:"platformFrom"`
 	ReplyTo      *string                   `json:"replyTo,omitempty"`
+
+	// SentToday Since midnight UTC, by the organization's own account.
+	SentToday int `json:"sentToday"`
 }
 
 // OrganizationEmailConnection defines model for OrganizationEmailConnection.
@@ -815,6 +821,9 @@ type OrganizationEmailSender struct {
 // OrganizationEmailUpdate defines model for OrganizationEmailUpdate.
 type OrganizationEmailUpdate struct {
 	ConnectionId *string `json:"connectionId,omitempty"`
+
+	// DailyMax 0 removes the limit.
+	DailyMax *int `json:"dailyMax,omitempty"`
 
 	// ReplyTo Empty removes it.
 	ReplyTo *string `json:"replyTo,omitempty"`
