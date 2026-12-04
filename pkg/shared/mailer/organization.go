@@ -70,6 +70,11 @@ func ConnectionInUse(ctx context.Context, tenantID, id string) (bool, error) {
 // ErrAccountUnavailable is an organization's account that cannot be read.
 var ErrAccountUnavailable = errors.New("the organization's email account cannot be read")
 
+// ErrOrganizationAccount is an email that did not leave because of the
+// organization's own account, whatever was wrong with it. Two kinds of
+// agent-lib's send themselves by the platform on it; nothing else does.
+var ErrOrganizationAccount = errors.New("the organization's email account did not send it")
+
 // SendSystem delivers a message the product writes, by the organization's own
 // account when it chose one (ADR 108), and by the platform's otherwise.
 //
@@ -79,12 +84,22 @@ func SendSystem(ctx context.Context, m Message) error {
 	a, replyTo, err := systemSender(ctx, m)
 	if err != nil {
 		record(ctx, a, m, "", err, false)
-		return err
+		return fmt.Errorf("%w: %w", ErrOrganizationAccount, err)
 	}
 	if m.ReplyTo == "" {
 		m.ReplyTo = replyTo
 	}
-	return Send(ctx, a, m)
+	if a.Ref == SystemRef {
+		if m.PlatformFrom != "" {
+			a.From = m.PlatformFrom
+		}
+		return Send(ctx, a, m)
+	}
+	err = Send(ctx, a, m)
+	if err == nil || errors.Is(err, ErrSuppressed) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrOrganizationAccount, err)
 }
 
 func systemSender(ctx context.Context, m Message) (Account, string, error) {

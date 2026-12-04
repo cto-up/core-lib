@@ -119,15 +119,18 @@ type Message struct {
 	Origin Origin
 	// TenantID the mail is sent for. Empty is platform mail that belongs to
 	// no tenant.
-	TenantID    string
-	To          []string
-	Cc          []string
-	Bcc         []string
-	ReplyTo     string
-	Subject     string
-	Body        string
-	HTML        bool
-	Attachments []Attachment
+	TenantID string
+	// PlatformFrom replaces the system address when the platform's relay sends
+	// it; an organization's own account keeps its own.
+	PlatformFrom string
+	To           []string
+	Cc           []string
+	Bcc          []string
+	ReplyTo      string
+	Subject      string
+	Body         string
+	HTML         bool
+	Attachments  []Attachment
 	// Calendar is an iCalendar object sent as the last alternative of the
 	// body, with its method (RFC 6047 §2.4). A calendar app reads an
 	// invitation, an update or a cancellation from that part; a .ics that is
