@@ -12,10 +12,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const claimOrganizationEmailAlert = `-- name: ClaimOrganizationEmailAlert :execrows
+const claimOrganizationEmailAlert = `-- name: ClaimOrganizationEmailAlert :many
 UPDATE core_organization_email SET alerted_at = $1
 WHERE tenant_id = $2 AND connection_id = $3::text AND strikes >= $4
   AND (alerted_at IS NULL OR alerted_at <= $5)
+RETURNING scope
 `
 
 type ClaimOrganizationEmailAlertParams struct {
@@ -26,9 +27,10 @@ type ClaimOrganizationEmailAlertParams struct {
 	QuietSince   pgtype.Timestamptz `json:"quiet_since"`
 }
 
-// One caller gets the row: the one that tells the administrators.
-func (q *Queries) ClaimOrganizationEmailAlert(ctx context.Context, arg ClaimOrganizationEmailAlertParams) (int64, error) {
-	result, err := q.db.Exec(ctx, claimOrganizationEmailAlert,
+// One caller gets the rows, one for each scope that uses the account: the one
+// that tells the administrators.
+func (q *Queries) ClaimOrganizationEmailAlert(ctx context.Context, arg ClaimOrganizationEmailAlertParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, claimOrganizationEmailAlert,
 		arg.Moment,
 		arg.TenantID,
 		arg.ConnectionID,
@@ -36,9 +38,21 @@ func (q *Queries) ClaimOrganizationEmailAlert(ctx context.Context, arg ClaimOrga
 		arg.QuietSince,
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var scope string
+		if err := rows.Scan(&scope); err != nil {
+			return nil, err
+		}
+		items = append(items, scope)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const connectionCarriesOrganizationEmail = `-- name: ConnectionCarriesOrganizationEmail :one
@@ -117,11 +131,16 @@ func (q *Queries) ForgetOwnedConnection(ctx context.Context, arg ForgetOwnedConn
 }
 
 const getOrganizationEmail = `-- name: GetOrganizationEmail :one
-SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email WHERE tenant_id = $1
+SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on, scope FROM core_organization_email WHERE tenant_id = $1 AND scope = $2
 `
 
-func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (CoreOrganizationEmail, error) {
-	row := q.db.QueryRow(ctx, getOrganizationEmail, tenantID)
+type GetOrganizationEmailParams struct {
+	TenantID string `json:"tenant_id"`
+	Scope    string `json:"scope"`
+}
+
+func (q *Queries) GetOrganizationEmail(ctx context.Context, arg GetOrganizationEmailParams) (CoreOrganizationEmail, error) {
+	row := q.db.QueryRow(ctx, getOrganizationEmail, arg.TenantID, arg.Scope)
 	var i CoreOrganizationEmail
 	err := row.Scan(
 		&i.TenantID,
@@ -147,6 +166,7 @@ func (q *Queries) GetOrganizationEmail(ctx context.Context, tenantID string) (Co
 		&i.SentOn,
 		&i.SentToday,
 		&i.LimitToldOn,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -160,6 +180,55 @@ func (q *Queries) GetUserAddress(ctx context.Context, id string) (string, error)
 	var email string
 	err := row.Scan(&email)
 	return email, err
+}
+
+const listOrganizationEmails = `-- name: ListOrganizationEmails :many
+SELECT tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on, scope FROM core_organization_email WHERE tenant_id = $1 ORDER BY scope
+`
+
+func (q *Queries) ListOrganizationEmails(ctx context.Context, tenantID string) ([]CoreOrganizationEmail, error) {
+	rows, err := q.db.Query(ctx, listOrganizationEmails, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CoreOrganizationEmail{}
+	for rows.Next() {
+		var i CoreOrganizationEmail
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.ConnectionID,
+			&i.PendingID,
+			&i.PendingCodeHmac,
+			&i.PendingExpiresAt,
+			&i.PendingAttempts,
+			&i.OwnedIds,
+			&i.ReplyTo,
+			&i.ConfirmedAt,
+			&i.TestsSince,
+			&i.TestsSent,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.Strikes,
+			&i.FailingSince,
+			&i.LastError,
+			&i.LastAnswer,
+			&i.NotSent,
+			&i.AlertedAt,
+			&i.DailyMax,
+			&i.SentOn,
+			&i.SentToday,
+			&i.LimitToldOn,
+			&i.Scope,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTenantAdministrators = `-- name: ListTenantAdministrators :many
@@ -190,19 +259,20 @@ func (q *Queries) ListTenantAdministrators(ctx context.Context, tenantID string)
 }
 
 const lockOrganizationEmail = `-- name: LockOrganizationEmail :one
-INSERT INTO core_organization_email (tenant_id, updated_by) VALUES ($1, $2)
-ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
-RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on
+INSERT INTO core_organization_email (tenant_id, scope, updated_by) VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id, scope) DO UPDATE SET updated_at = now()
+RETURNING tenant_id, connection_id, pending_id, pending_code_hmac, pending_expires_at, pending_attempts, owned_ids, reply_to, confirmed_at, tests_since, tests_sent, updated_by, updated_at, strikes, failing_since, last_error, last_answer, not_sent, alerted_at, daily_max, sent_on, sent_today, limit_told_on, scope
 `
 
 type LockOrganizationEmailParams struct {
 	TenantID  string `json:"tenant_id"`
+	Scope     string `json:"scope"`
 	UpdatedBy string `json:"updated_by"`
 }
 
 // The organization's row, made if there is none, until the transaction ends.
 func (q *Queries) LockOrganizationEmail(ctx context.Context, arg LockOrganizationEmailParams) (CoreOrganizationEmail, error) {
-	row := q.db.QueryRow(ctx, lockOrganizationEmail, arg.TenantID, arg.UpdatedBy)
+	row := q.db.QueryRow(ctx, lockOrganizationEmail, arg.TenantID, arg.Scope, arg.UpdatedBy)
 	var i CoreOrganizationEmail
 	err := row.Scan(
 		&i.TenantID,
@@ -228,13 +298,14 @@ func (q *Queries) LockOrganizationEmail(ctx context.Context, arg LockOrganizatio
 		&i.SentOn,
 		&i.SentToday,
 		&i.LimitToldOn,
+		&i.Scope,
 	)
 	return i, err
 }
 
-const lockOrganizationEmailAccount = `-- name: LockOrganizationEmailAccount :one
-SELECT daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email
-WHERE tenant_id = $1 AND connection_id = $2::text FOR UPDATE
+const lockOrganizationEmailAccount = `-- name: LockOrganizationEmailAccount :many
+SELECT scope, daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email
+WHERE tenant_id = $1 AND connection_id = $2::text ORDER BY scope FOR UPDATE
 `
 
 type LockOrganizationEmailAccountParams struct {
@@ -243,22 +314,37 @@ type LockOrganizationEmailAccountParams struct {
 }
 
 type LockOrganizationEmailAccountRow struct {
+	Scope       string      `json:"scope"`
 	DailyMax    pgtype.Int4 `json:"daily_max"`
 	SentOn      pgtype.Date `json:"sent_on"`
 	SentToday   int32       `json:"sent_today"`
 	LimitToldOn pgtype.Date `json:"limit_told_on"`
 }
 
-func (q *Queries) LockOrganizationEmailAccount(ctx context.Context, arg LockOrganizationEmailAccountParams) (LockOrganizationEmailAccountRow, error) {
-	row := q.db.QueryRow(ctx, lockOrganizationEmailAccount, arg.TenantID, arg.ConnectionID)
-	var i LockOrganizationEmailAccountRow
-	err := row.Scan(
-		&i.DailyMax,
-		&i.SentOn,
-		&i.SentToday,
-		&i.LimitToldOn,
-	)
-	return i, err
+func (q *Queries) LockOrganizationEmailAccount(ctx context.Context, arg LockOrganizationEmailAccountParams) ([]LockOrganizationEmailAccountRow, error) {
+	rows, err := q.db.Query(ctx, lockOrganizationEmailAccount, arg.TenantID, arg.ConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockOrganizationEmailAccountRow{}
+	for rows.Next() {
+		var i LockOrganizationEmailAccountRow
+		if err := rows.Scan(
+			&i.Scope,
+			&i.DailyMax,
+			&i.SentOn,
+			&i.SentToday,
+			&i.LimitToldOn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const organizationEmailRefused = `-- name: OrganizationEmailRefused :exec
@@ -334,7 +420,7 @@ UPDATE core_organization_email SET
     pending_expires_at = $4, pending_attempts = $5, owned_ids = $6,
     reply_to = $7, confirmed_at = $8, tests_since = $9, tests_sent = $10,
     daily_max = $11, sent_on = $12, sent_today = $13, updated_by = $14
-WHERE tenant_id = $15
+WHERE tenant_id = $15 AND scope = $16
 `
 
 type SaveOrganizationEmailParams struct {
@@ -353,6 +439,7 @@ type SaveOrganizationEmailParams struct {
 	SentToday        int32              `json:"sent_today"`
 	UpdatedBy        string             `json:"updated_by"`
 	TenantID         string             `json:"tenant_id"`
+	Scope            string             `json:"scope"`
 }
 
 func (q *Queries) SaveOrganizationEmail(ctx context.Context, arg SaveOrganizationEmailParams) error {
@@ -372,6 +459,7 @@ func (q *Queries) SaveOrganizationEmail(ctx context.Context, arg SaveOrganizatio
 		arg.SentToday,
 		arg.UpdatedBy,
 		arg.TenantID,
+		arg.Scope,
 	)
 	return err
 }

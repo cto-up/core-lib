@@ -150,6 +150,7 @@ type CoreOrganizationEmail struct {
 	SentOn           pgtype.Date        `json:"sent_on"`
 	SentToday        int32              `json:"sent_today"`
 	LimitToldOn      pgtype.Date        `json:"limit_told_on"`
+	Scope            string             `json:"scope"`
 }
 
 type CorePersonalDataAccessLog struct {

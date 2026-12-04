@@ -119,13 +119,24 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 		g.Writer.WriteHeaderNow()
 		return w
 	}
-	put := func(body string) *httptest.ResponseRecorder { return call(h.UpdateOrganizationEmail, body) }
+	var scope *core.OrganizationEmailScope
+	get := func(c *gin.Context) { h.GetOrganizationEmail(c, core.GetOrganizationEmailParams{Scope: scope}) }
+	remove := func(c *gin.Context) {
+		h.DeleteOrganizationEmail(c, core.DeleteOrganizationEmailParams{Scope: scope})
+	}
+	put := func(body string) *httptest.ResponseRecorder {
+		return call(func(c *gin.Context) {
+			h.UpdateOrganizationEmail(c, core.UpdateOrganizationEmailParams{Scope: scope})
+		}, body)
+	}
 	confirm := func(code string) *httptest.ResponseRecorder {
-		return call(h.ConfirmOrganizationEmail, fmt.Sprintf(`{"code":%q}`, code))
+		return call(func(c *gin.Context) {
+			h.ConfirmOrganizationEmail(c, core.ConfirmOrganizationEmailParams{Scope: scope})
+		}, fmt.Sprintf(`{"code":%q}`, code))
 	}
 	settings := func() (s core.OrganizationEmail) {
 		t.Helper()
-		w := call(h.GetOrganizationEmail, "")
+		w := call(get, "")
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		require.NotContains(t, w.Body.String(), "secret")
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &s))
@@ -163,10 +174,10 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 	t.Run("members do not see it", func(t *testing.T) {
 		role = "USER"
 		defer func() { role = "CUSTOMER_ADMIN" }()
-		require.Equal(t, http.StatusForbidden, call(h.GetOrganizationEmail, "").Code)
+		require.Equal(t, http.StatusForbidden, call(get, "").Code)
 		require.Equal(t, http.StatusForbidden, put(smtp(first, "secret")).Code)
 		require.Equal(t, http.StatusForbidden, confirm("1").Code)
-		require.Equal(t, http.StatusForbidden, call(h.DeleteOrganizationEmail, "").Code)
+		require.Equal(t, http.StatusForbidden, call(remove, "").Code)
 	})
 
 	t.Run("a refused login says so, and stores nothing", func(t *testing.T) {
@@ -265,18 +276,67 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 		for range 4 {
 			refusal(put(smtp(first, "wrong")))
 		}
-		require.Equal(t, http.StatusNoContent, call(h.DeleteOrganizationEmail, "").Code)
+		require.Equal(t, http.StatusNoContent, call(remove, "").Code)
 		require.Equal(t, http.StatusOK, put(smtp(first, "secret")).Code)
 		require.Equal(t, http.StatusTooManyRequests, put(smtp(first, "secret")).Code)
 	})
 
 	t.Run("back to the platform's sender, and only its own connections are deleted", func(t *testing.T) {
-		require.Equal(t, http.StatusNoContent, call(h.DeleteOrganizationEmail, "").Code)
+		require.Equal(t, http.StatusNoContent, call(remove, "").Code)
 		require.Nil(t, settings().Current)
 		require.ElementsMatch(t, []string{"acme/shared", "globex/theirs"}, connections.ids())
 		was := len(platform.Messages())
 		invite()
 		require.Len(t, platform.Messages(), was+1)
+	})
+
+	t.Run("a product has its own sender, confirmed on its own", func(t *testing.T) {
+		freshHour()
+		require.Equal(t, http.StatusOK, put(smtp(first, "secret")).Code)
+		require.Equal(t, http.StatusOK, confirm(code(first)).Code)
+		send := func(kind string) error {
+			return mailer.SendSystem(ctx, mailer.Message{Kind: kind, TenantID: "acme", To: []string{"bob@x.test"}, Subject: "s", Body: "b"})
+		}
+		sentBy := func(s *mailtest.Server, kind string) {
+			t.Helper()
+			was := len(s.Messages())
+			require.NoError(t, send(kind))
+			require.Len(t, s.Messages(), was+1, kind)
+		}
+		ofLMS, unknown := core.Lms, core.OrganizationEmailScope("payroll")
+		scope = &unknown
+		require.Equal(t, http.StatusBadRequest, call(get, "").Code)
+		scope = &ofLMS
+		defer func() { scope = nil }()
+		require.Nil(t, settings().Current)
+		require.Equal(t, "team@acme.test", settings().DefaultFrom)
+
+		require.Equal(t, http.StatusOK, put(smtp(second, "secret")).Code)
+		sentBy(first, "lms.reminder")
+		scope = nil
+		require.Equal(t, "code_expired", refusal(confirm(code(second))).Code, "the code of another sender")
+		scope = &ofLMS
+		require.Equal(t, http.StatusOK, confirm(code(second)).Code)
+		sentBy(second, "lms.reminder")
+		sentBy(first, "core.tenant_invitation")
+		sentBy(first, "office.meeting_invite")
+		sentBy(platform, "core.password_reset")
+		used := map[string]string{}
+		for _, s := range settings().Senders {
+			used[s.Scope] = s.From
+		}
+		require.Equal(t, map[string]string{"": "team@acme.test", "lms": "contact@acme.test"}, used)
+
+		second.Refuse("MAIL FROM", "553 no")
+		was := len(first.Messages()) + len(platform.Messages())
+		require.ErrorIs(t, send("lms.reminder"), mailer.ErrOrganizationAccount)
+		require.Equal(t, was, len(first.Messages())+len(platform.Messages()), "no other sender takes over")
+		second.Refuse("MAIL FROM", "")
+
+		require.Equal(t, http.StatusNoContent, call(remove, "").Code)
+		sentBy(first, "lms.reminder")
+		scope = nil
+		require.Equal(t, "team@acme.test", *settings().Current.From)
 	})
 
 	t.Run("who changed it is recorded, without the password", func(t *testing.T) {

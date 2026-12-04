@@ -58,6 +58,10 @@ func NewOrganizationEmailService(store *db.Store) *OrganizationEmailService {
 	return &OrganizationEmailService{store: store, now: time.Now}
 }
 
+// OrganizationEmailRef says whose settings they are, and who reads or changes
+// them. Scope is "" for the organization's, or one of mailer.Scopes.
+type OrganizationEmailRef struct{ TenantID, Scope, UserID string }
+
 // OrganizationSender is an account as it is shown: never its password.
 type OrganizationSender struct {
 	ConnectionID string
@@ -81,7 +85,15 @@ type OrganizationEmail struct {
 	Health *OrganizationEmailHealth
 	// DailyMax is 0 without a limit. SentToday is of the organization's own account.
 	DailyMax, SentToday int
+	// DefaultFrom is used without an account here: the platform's, or for a
+	// scope the organization's when it has one.
+	DefaultFrom string
+	// Senders are those in use in every scope.
+	Senders []ScopedSender
 }
+
+// ScopedSender is the account in use in one scope.
+type ScopedSender struct{ Scope, ConnectionID, From string }
 
 // OrganizationEmailHealth is whether the organization's own account sends.
 type OrganizationEmailHealth struct {
@@ -107,11 +119,23 @@ func healthOf(row repository.CoreOrganizationEmail) *OrganizationEmailHealth {
 }
 
 // Get reads the settings.
-func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (OrganizationEmail, error) {
+func (s *OrganizationEmailService) Get(ctx context.Context, of OrganizationEmailRef) (OrganizationEmail, error) {
 	var out OrganizationEmail
-	row, err := s.store.GetOrganizationEmail(ctx, tenantID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	rows, err := s.store.ListOrganizationEmails(ctx, of.TenantID)
+	if err != nil {
 		return out, fmt.Errorf("organization email: %w", err)
+	}
+	var row repository.CoreOrganizationEmail
+	var owned []string
+	for _, r := range rows {
+		owned = append(owned, r.OwnedIds...)
+		if r.Scope == of.Scope {
+			row = r
+		}
+	}
+	out.Senders, out.DefaultFrom = sendersOf(ctx, rows), mailer.SystemAccount().From
+	if of.Scope != "" && len(out.Senders) > 0 && out.Senders[0].Scope == "" {
+		out.DefaultFrom = out.Senders[0].From
 	}
 	out.ReplyTo, out.Health = row.ReplyTo.String, healthOf(row)
 	out.DailyMax = int(row.DailyMax.Int32)
@@ -130,11 +154,11 @@ func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (Or
 	}
 
 	if store := mailer.RegisteredConnections(); store != nil {
-		all, err := store.List(ctx, tenantID)
+		all, err := store.List(ctx, of.TenantID)
 		if err != nil {
 			return out, fmt.Errorf("organization email: %w", err)
 		}
-		out.Connections = slices.DeleteFunc(all, func(c mailer.Connection) bool { return slices.Contains(row.OwnedIds, c.ID) })
+		out.Connections = slices.DeleteFunc(all, func(c mailer.Connection) bool { return slices.Contains(owned, c.ID) })
 	}
 
 	shown := out.Pending
@@ -148,6 +172,22 @@ func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (Or
 		}
 	}
 	return out, nil
+}
+
+// sendersOf are the accounts in use; the organization's comes first.
+func sendersOf(ctx context.Context, rows []repository.CoreOrganizationEmail) (out []ScopedSender) {
+	for _, r := range rows {
+		in := sender(ctx, r, r.ConnectionID)
+		if in == nil {
+			continue
+		}
+		used := ScopedSender{Scope: r.Scope, ConnectionID: in.ConnectionID}
+		if in.Account != nil {
+			used.From = in.Account.From
+		}
+		out = append(out, used)
+	}
+	return out
 }
 
 func sender(ctx context.Context, row repository.CoreOrganizationEmail, id pgtype.Text) *OrganizationSender {
@@ -173,12 +213,12 @@ func account(ctx context.Context, tenantID, id string) (mailer.Account, error) {
 }
 
 // SetReplyTo changes where answers go, and nothing else.
-func (s *OrganizationEmailService) SetReplyTo(ctx context.Context, tenantID, userID, replyTo string) error {
+func (s *OrganizationEmailService) SetReplyTo(ctx context.Context, of OrganizationEmailRef, replyTo string) error {
 	replyTo, err := validReplyTo(replyTo)
 	if err != nil {
 		return err
 	}
-	return s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+	return s.change(ctx, of, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
 		return setReplyTo(ctx, tx, row, replyTo)
 	})
 }
@@ -189,16 +229,16 @@ func setReplyTo(ctx context.Context, tx pgx.Tx, row *repository.CoreOrganization
 	}
 	changes := map[string][2]any{"replyTo": {row.ReplyTo.String, replyTo}}
 	row.ReplyTo = nullText(replyTo)
-	return recordOrganizationEmail(ctx, tx, row.TenantID, "reply_to_changed", changes)
+	return recordOrganizationEmail(ctx, tx, *row, "reply_to_changed", changes)
 }
 
 // SetDailyMax limits how many emails a day leave by the organization's own
 // account; 0 removes the limit.
-func (s *OrganizationEmailService) SetDailyMax(ctx context.Context, tenantID, userID string, limit int) error {
+func (s *OrganizationEmailService) SetDailyMax(ctx context.Context, of OrganizationEmailRef, limit int) error {
 	if limit < 0 || limit > organizationEmailMostADay {
 		return refused("daily_max_invalid", "Give a number of emails from 1 to 1,000,000, or nothing for no limit.")
 	}
-	return s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+	return s.change(ctx, of, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
 		if !row.ConnectionID.Valid {
 			return refused("daily_max_platform", "A daily limit needs your own mail server.")
 		}
@@ -207,7 +247,7 @@ func (s *OrganizationEmailService) SetDailyMax(ctx context.Context, tenantID, us
 		}
 		changes := map[string][2]any{"dailyMax": {row.DailyMax.Int32, limit}}
 		row.DailyMax = pgtype.Int4{Int32: int32(limit), Valid: limit > 0}
-		return recordOrganizationEmail(ctx, tx, tenantID, "daily_max_changed", changes)
+		return recordOrganizationEmail(ctx, tx, *row, "daily_max_changed", changes)
 	})
 }
 
@@ -220,20 +260,20 @@ func validReplyTo(s string) (string, error) {
 }
 
 // TestConnection tries an account the organization already has.
-func (s *OrganizationEmailService) TestConnection(ctx context.Context, tenantID, userID, connectionID string, replyTo *string) error {
-	a, err := account(ctx, tenantID, connectionID)
+func (s *OrganizationEmailService) TestConnection(ctx context.Context, of OrganizationEmailRef, connectionID string, replyTo *string) error {
+	a, err := account(ctx, of.TenantID, connectionID)
 	if errors.Is(err, mailer.ErrNoConnection) {
 		return refused("connection_unknown", "This connection no longer exists. Choose another one.")
 	}
 	if err != nil {
 		return &OrganizationEmailRefusal{Code: "account_unavailable", Words: "The password of this connection cannot be read. Give it again in Connections."}
 	}
-	return s.test(ctx, tenantID, userID, a, connectionID, replyTo)
+	return s.test(ctx, of, a, connectionID, replyTo)
 }
 
 // TestServer tries a server given in the page. An empty password keeps the one
 // in use or waiting, and only for the host and user name it was given for.
-func (s *OrganizationEmailService) TestServer(ctx context.Context, tenantID, userID string, a mailer.Account, replyTo *string) error {
+func (s *OrganizationEmailService) TestServer(ctx context.Context, of OrganizationEmailRef, a mailer.Account, replyTo *string) error {
 	a.Host, a.Username = strings.TrimSpace(a.Host), strings.TrimSpace(a.Username)
 	a.From, a.FromName = strings.TrimSpace(a.From), strings.TrimSpace(a.FromName)
 	a.ImplicitTLS = a.Port == 465
@@ -246,7 +286,7 @@ func (s *OrganizationEmailService) TestServer(ctx context.Context, tenantID, use
 		return refused("from_invalid", "The sender is not an email address.")
 	}
 	if a.Password == "" {
-		password, err := s.keptPassword(ctx, tenantID, a)
+		password, err := s.keptPassword(ctx, of, a)
 		if err != nil {
 			return err
 		}
@@ -254,11 +294,11 @@ func (s *OrganizationEmailService) TestServer(ctx context.Context, tenantID, use
 			return refused("password_required", "Give the password again: the server or the user name changed.")
 		}
 	}
-	return s.test(ctx, tenantID, userID, a, "", replyTo)
+	return s.test(ctx, of, a, "", replyTo)
 }
 
-func (s *OrganizationEmailService) keptPassword(ctx context.Context, tenantID string, a mailer.Account) (string, error) {
-	row, err := s.store.GetOrganizationEmail(ctx, tenantID)
+func (s *OrganizationEmailService) keptPassword(ctx context.Context, of OrganizationEmailRef, a mailer.Account) (string, error) {
+	row, err := s.store.GetOrganizationEmail(ctx, repository.GetOrganizationEmailParams{TenantID: of.TenantID, Scope: of.Scope})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -269,7 +309,7 @@ func (s *OrganizationEmailService) keptPassword(ctx context.Context, tenantID st
 		if !id.Valid {
 			continue
 		}
-		kept, err := account(ctx, tenantID, id.String)
+		kept, err := account(ctx, of.TenantID, id.String)
 		if err == nil && strings.EqualFold(kept.Host, a.Host) && kept.Username == a.Username {
 			return kept.Password, nil
 		}
@@ -279,7 +319,7 @@ func (s *OrganizationEmailService) keptPassword(ctx context.Context, tenantID st
 
 // test sends a code through a, then has it wait for that code. connectionID is
 // empty for a server given in the page, stored once it took the email.
-func (s *OrganizationEmailService) test(ctx context.Context, tenantID, userID string, a mailer.Account, connectionID string, replyTo *string) error {
+func (s *OrganizationEmailService) test(ctx context.Context, of OrganizationEmailRef, a mailer.Account, connectionID string, replyTo *string) error {
 	if replyTo != nil {
 		valid, err := validReplyTo(*replyTo)
 		if err != nil {
@@ -291,11 +331,11 @@ func (s *OrganizationEmailService) test(ctx context.Context, tenantID, userID st
 	if store == nil {
 		return refused("not_configured", "This installation cannot keep an organization's mail server.")
 	}
-	to, err := s.store.GetUserAddress(ctx, userID)
+	to, err := s.store.GetUserAddress(ctx, of.UserID)
 	if err != nil {
 		return fmt.Errorf("organization email: the tester's address: %w", err)
 	}
-	if err := s.claimTest(ctx, tenantID, userID); err != nil {
+	if err := s.claimTest(ctx, of); err != nil {
 		return err
 	}
 
@@ -304,24 +344,24 @@ func (s *OrganizationEmailService) test(ctx context.Context, tenantID, userID st
 		return fmt.Errorf("organization email: %w", err)
 	}
 	code := fmt.Sprintf("%06d", n)
-	if err := sendCode(ctx, a, tenantID, to, code); err != nil {
+	if err := sendCode(ctx, a, of.TenantID, to, code); err != nil {
 		return testRefusal(err)
 	}
 
 	owned := connectionID == ""
 	if owned {
-		if connectionID, err = store.Create(ctx, tenantID, userID, a); err != nil {
+		if connectionID, err = store.Create(ctx, of.TenantID, of.UserID, a); err != nil {
 			return fmt.Errorf("organization email: %w", err)
 		}
 	}
-	hash, err := codeHash(tenantID, connectionID, code)
+	hash, err := codeHash(of.TenantID, connectionID, code)
 	if err != nil {
 		return err
 	}
-	return s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+	return s.change(ctx, of, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
 		row.PendingID, row.PendingCodeHmac = nullText(connectionID), hash
 		row.PendingExpiresAt = pgtype.Timestamptz{Time: s.now().Add(organizationEmailCodeLife), Valid: true}
-		row.PendingAttempts, row.UpdatedBy = 0, userID
+		row.PendingAttempts, row.UpdatedBy = 0, of.UserID
 		if owned {
 			row.OwnedIds = append(row.OwnedIds, connectionID)
 		}
@@ -330,13 +370,13 @@ func (s *OrganizationEmailService) test(ctx context.Context, tenantID, userID st
 				return err
 			}
 		}
-		return recordOrganizationEmail(ctx, tx, tenantID, "tested", map[string][2]any{"host": {nil, a.Host}, "from": {nil, a.From}})
+		return recordOrganizationEmail(ctx, tx, *row, "tested", map[string][2]any{"host": {nil, a.Host}, "from": {nil, a.From}})
 	})
 }
 
 // claimTest counts the test before it leaves: a refused one costs as much.
-func (s *OrganizationEmailService) claimTest(ctx context.Context, tenantID, userID string) error {
-	return s.change(ctx, tenantID, userID, func(_ pgx.Tx, row *repository.CoreOrganizationEmail) error {
+func (s *OrganizationEmailService) claimTest(ctx context.Context, of OrganizationEmailRef) error {
+	return s.change(ctx, of, func(_ pgx.Tx, row *repository.CoreOrganizationEmail) error {
 		if s.now().Sub(row.TestsSince.Time) >= time.Hour {
 			row.TestsSince, row.TestsSent = pgtype.Timestamptz{Time: s.now(), Valid: true}, 0
 		}
@@ -395,13 +435,13 @@ func codeHash(tenantID, connectionID, code string) ([]byte, error) {
 }
 
 // Confirm uses the account waiting for this code.
-func (s *OrganizationEmailService) Confirm(ctx context.Context, tenantID, userID, code string) error {
+func (s *OrganizationEmailService) Confirm(ctx context.Context, of OrganizationEmailRef, code string) error {
 	var wrong *OrganizationEmailRefusal
-	err := s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+	err := s.change(ctx, of, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
 		if !row.PendingID.Valid || !row.PendingExpiresAt.Time.After(s.now()) || row.PendingAttempts >= organizationEmailAttempts {
 			return refused("code_expired", "This code is no longer valid. Send another test.")
 		}
-		hash, err := codeHash(tenantID, row.PendingID.String, strings.Join(strings.Fields(code), ""))
+		hash, err := codeHash(of.TenantID, row.PendingID.String, strings.Join(strings.Fields(code), ""))
 		if err != nil {
 			return err
 		}
@@ -419,14 +459,14 @@ func (s *OrganizationEmailService) Confirm(ctx context.Context, tenantID, userID
 			return err
 		}
 		// Workflows and agents may have sent by it already.
-		if row.SentToday, err = mailer.SentToday(ctx, repository.New(tx), tenantID, row.PendingID.String, s.now()); err != nil {
+		if row.SentToday, err = mailer.SentToday(ctx, repository.New(tx), of.TenantID, row.PendingID.String, s.now()); err != nil {
 			return fmt.Errorf("organization email: %w", err)
 		}
 		row.SentOn = mailer.Day(s.now())
 		changes := map[string][2]any{"connection": {row.ConnectionID.String, row.PendingID.String}}
 		row.ConnectionID, row.ConfirmedAt = row.PendingID, pgtype.Timestamptz{Time: s.now(), Valid: true}
 		clearPending(row)
-		return recordOrganizationEmail(ctx, tx, tenantID, "changed", changes)
+		return recordOrganizationEmail(ctx, tx, *row, "changed", changes)
 	})
 	if err != nil {
 		return err
@@ -439,8 +479,8 @@ func (s *OrganizationEmailService) Confirm(ctx context.Context, tenantID, userID
 
 // Reset goes back to the platform's sender. The reply address stays: it is
 // used with either.
-func (s *OrganizationEmailService) Reset(ctx context.Context, tenantID, userID string) error {
-	return s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+func (s *OrganizationEmailService) Reset(ctx context.Context, of OrganizationEmailRef) error {
+	return s.change(ctx, of, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
 		if !row.ConnectionID.Valid && !row.PendingID.Valid {
 			return nil
 		}
@@ -450,7 +490,7 @@ func (s *OrganizationEmailService) Reset(ctx context.Context, tenantID, userID s
 		changes := map[string][2]any{"connection": {row.ConnectionID.String, nil}}
 		row.ConnectionID, row.ConfirmedAt, row.DailyMax = pgtype.Text{}, pgtype.Timestamptz{}, pgtype.Int4{}
 		clearPending(row)
-		return recordOrganizationEmail(ctx, tx, tenantID, "removed", changes)
+		return recordOrganizationEmail(ctx, tx, *row, "removed", changes)
 	})
 }
 
@@ -467,14 +507,14 @@ func clearPending(row *repository.CoreOrganizationEmail) {
 
 // change edits the organization's row under a lock, then deletes the
 // connections the page made and no longer uses.
-func (s *OrganizationEmailService) change(ctx context.Context, tenantID, userID string, edit func(pgx.Tx, *repository.CoreOrganizationEmail) error) error {
+func (s *OrganizationEmailService) change(ctx context.Context, of OrganizationEmailRef, edit func(pgx.Tx, *repository.CoreOrganizationEmail) error) error {
 	tx, err := s.store.ConnPool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("organization email: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.store.Queries.WithTx(tx)
-	row, err := q.LockOrganizationEmail(ctx, repository.LockOrganizationEmailParams{TenantID: tenantID, UpdatedBy: userID})
+	row, err := q.LockOrganizationEmail(ctx, repository.LockOrganizationEmailParams{TenantID: of.TenantID, Scope: of.Scope, UpdatedBy: of.UserID})
 	if err != nil {
 		return fmt.Errorf("organization email: %w", err)
 	}
@@ -482,7 +522,7 @@ func (s *OrganizationEmailService) change(ctx context.Context, tenantID, userID 
 		return err
 	}
 	if err := q.SaveOrganizationEmail(ctx, repository.SaveOrganizationEmailParams{
-		TenantID: tenantID, ConnectionID: row.ConnectionID, PendingID: row.PendingID, PendingCodeHmac: row.PendingCodeHmac,
+		TenantID: of.TenantID, Scope: of.Scope, ConnectionID: row.ConnectionID, PendingID: row.PendingID, PendingCodeHmac: row.PendingCodeHmac,
 		PendingExpiresAt: row.PendingExpiresAt, PendingAttempts: row.PendingAttempts, OwnedIds: row.OwnedIds,
 		ReplyTo: row.ReplyTo, ConfirmedAt: row.ConfirmedAt, TestsSince: row.TestsSince, TestsSent: row.TestsSent, UpdatedBy: row.UpdatedBy,
 		DailyMax: row.DailyMax, SentOn: row.SentOn, SentToday: row.SentToday,
@@ -518,10 +558,10 @@ func (s *OrganizationEmailService) deleteUnused(ctx context.Context, row reposit
 	}
 }
 
-func recordOrganizationEmail(ctx context.Context, tx pgx.Tx, tenantID, what string, changes map[string][2]any) error {
+func recordOrganizationEmail(ctx context.Context, tx pgx.Tx, row repository.CoreOrganizationEmail, what string, changes map[string][2]any) error {
 	return activity.Record(ctx, tx, activity.Event{
-		TenantID: tenantID, Action: "organization_email." + what,
-		Target: activity.Ref{Kind: "organization_email", ID: tenantID}, Changes: changes,
+		TenantID: row.TenantID, Action: "organization_email." + what,
+		Target: activity.Ref{Kind: "organization_email", ID: strings.Trim(row.TenantID+"/"+row.Scope, "/")}, Changes: changes,
 	})
 }
 

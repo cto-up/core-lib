@@ -3,6 +3,12 @@ post:
     Uses the account waiting for its code. Five wrong codes, or an hour, and
     another test is needed. CUSTOMER_ADMIN and above.
   operationId: confirmOrganizationEmail
+  parameters:
+    - name: scope
+      in: query
+      description: The product's own sender. Without it, the organization's.
+      schema:
+        $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailScope"
   requestBody:
     required: true
     content:

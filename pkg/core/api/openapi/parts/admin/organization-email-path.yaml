@@ -2,6 +2,12 @@ get:
   description: >
     The account the organization's email leaves by. CUSTOMER_ADMIN and above.
   operationId: getOrganizationEmail
+  parameters:
+    - name: scope
+      in: query
+      description: The product's own sender. Without it, the organization's.
+      schema:
+        $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailScope"
   responses:
     "200":
       description: the settings
@@ -15,6 +21,12 @@ put:
     only once the code is typed; what was used until then stays in use. With
     replyTo alone, changes nothing else.
   operationId: updateOrganizationEmail
+  parameters:
+    - name: scope
+      in: query
+      description: The product's own sender. Without it, the organization's.
+      schema:
+        $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailScope"
   requestBody:
     required: true
     content:
@@ -43,6 +55,12 @@ put:
 delete:
   description: Goes back to the platform's sender.
   operationId: deleteOrganizationEmail
+  parameters:
+    - name: scope
+      in: query
+      description: The product's own sender. Without it, the organization's.
+      schema:
+        $ref: "../../core-schema.yaml#/components/schemas/OrganizationEmailScope"
   responses:
     "204":
       description: the platform's sender is used

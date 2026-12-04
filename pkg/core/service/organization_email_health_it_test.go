@@ -18,6 +18,8 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/mailer/mailtest"
 )
 
+var acmeEmail = OrganizationEmailRef{TenantID: "acme", UserID: "ana"}
+
 // oneAccount is a connection store with one account, which can become unreadable.
 type oneAccount struct {
 	mailer.Connections
@@ -80,7 +82,7 @@ func TestAnOrganizationsAccountThatStopsSending(t *testing.T) {
 	settings := NewOrganizationEmailService(store)
 	health := func() *OrganizationEmailHealth {
 		t.Helper()
-		got, err := settings.Get(ctx, "acme")
+		got, err := settings.Get(ctx, acmeEmail)
 		require.NoError(t, err)
 		return got.Health
 	}
@@ -177,7 +179,7 @@ func TestAnOrganizationsAccountThatStopsSending(t *testing.T) {
 
 	t.Run("the platform's address has no health", func(t *testing.T) {
 		restart()
-		require.NoError(t, settings.Reset(ctx, "acme", "ana"))
+		require.NoError(t, settings.Reset(ctx, acmeEmail))
 		require.Nil(t, health())
 	})
 

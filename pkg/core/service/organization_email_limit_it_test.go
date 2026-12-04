@@ -43,7 +43,7 @@ func TestAnOrganizationsDailyLimit(t *testing.T) {
 	settings.now = now
 	today := func() int {
 		t.Helper()
-		got, err := settings.Get(ctx, "acme")
+		got, err := settings.Get(ctx, acmeEmail)
 		require.NoError(t, err)
 		return got.SentToday
 	}
@@ -60,8 +60,8 @@ func TestAnOrganizationsDailyLimit(t *testing.T) {
 	require.Equal(t, 3, today(), "one for each recipient")
 
 	var refusal *OrganizationEmailRefusal
-	require.ErrorAs(t, settings.SetDailyMax(ctx, "acme", "ana", -1), &refusal)
-	require.NoError(t, settings.SetDailyMax(ctx, "acme", "ana", 10))
+	require.ErrorAs(t, settings.SetDailyMax(ctx, acmeEmail, -1), &refusal)
+	require.NoError(t, settings.SetDailyMax(ctx, acmeEmail, 10))
 	require.NoError(t, mailer.Send(ctx, acme.Account, message("workflow.send_email", 5)), "a workflow by the same connection")
 	require.Equal(t, 8, today())
 
@@ -99,6 +99,15 @@ func TestAnOrganizationsDailyLimit(t *testing.T) {
 	require.NoError(t, reminder(10))
 	require.ErrorIs(t, reminder(1), mailer.ErrDailyLimit)
 
-	require.NoError(t, settings.SetDailyMax(ctx, "acme", "ana", 0))
+	require.NoError(t, settings.SetDailyMax(ctx, acmeEmail, 0))
 	require.NoError(t, reminder(1))
+
+	// LMS and the organization use one mailbox: one count, the lower limit.
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_organization_email (tenant_id, scope, connection_id, daily_max, updated_by) VALUES ('acme', 'lms', 'connection-1', 14, 'ana')`)
+	require.NoError(t, err)
+	require.NoError(t, mailer.SendSystem(ctx, message("core.tenant_invitation", 2)))
+	require.Equal(t, 13, today())
+	require.ErrorIs(t, mailer.SendSystem(ctx, message("core.tenant_invitation", 2)), mailer.ErrDailyLimit)
+	require.NoError(t, reminder(1))
+	require.Equal(t, 14, today())
 }

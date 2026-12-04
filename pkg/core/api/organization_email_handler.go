@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -26,25 +27,31 @@ func NewOrganizationEmailHandler(store *db.Store) *OrganizationEmailHandler {
 }
 
 // administrator answers 403 itself when the caller is not one of a tenant.
-func (h *OrganizationEmailHandler) administrator(c *gin.Context) (tenantID, userID string, ok bool) {
-	tenantID, userID = c.GetString(auth.AUTH_TENANT_ID_KEY), c.GetString(auth.AUTH_USER_ID)
-	if tenantID == "" || userID == "" || !auth.HasAdminPrivileges(c) {
+func (h *OrganizationEmailHandler) administrator(c *gin.Context, scope *core.OrganizationEmailScope) (of coreservice.OrganizationEmailRef, ok bool) {
+	of = coreservice.OrganizationEmailRef{TenantID: c.GetString(auth.AUTH_TENANT_ID_KEY), UserID: c.GetString(auth.AUTH_USER_ID)}
+	if of.TenantID == "" || of.UserID == "" || !auth.HasAdminPrivileges(c) {
 		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("an administrator of the organization is required"))
-		return "", "", false
+		return of, false
 	}
-	return tenantID, userID, true
+	if scope != nil {
+		if of.Scope = string(*scope); !slices.Contains(mailer.Scopes, of.Scope) {
+			c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("no such scope"))
+			return of, false
+		}
+	}
+	return of, true
 }
 
 // GetOrganizationEmail implements core.ServerInterface.
-func (h *OrganizationEmailHandler) GetOrganizationEmail(c *gin.Context) {
-	if tenantID, _, ok := h.administrator(c); ok {
-		h.answer(c, tenantID)
+func (h *OrganizationEmailHandler) GetOrganizationEmail(c *gin.Context, params core.GetOrganizationEmailParams) {
+	if of, ok := h.administrator(c, params.Scope); ok {
+		h.answer(c, of)
 	}
 }
 
 // UpdateOrganizationEmail implements core.ServerInterface.
-func (h *OrganizationEmailHandler) UpdateOrganizationEmail(c *gin.Context) {
-	tenantID, userID, ok := h.administrator(c)
+func (h *OrganizationEmailHandler) UpdateOrganizationEmail(c *gin.Context, params core.UpdateOrganizationEmailParams) {
+	of, ok := h.administrator(c, params.Scope)
 	if !ok {
 		return
 	}
@@ -67,13 +74,13 @@ func (h *OrganizationEmailHandler) UpdateOrganizationEmail(c *gin.Context) {
 		if req.Smtp.FromName != nil {
 			a.FromName = *req.Smtp.FromName
 		}
-		err = h.settings.TestServer(ctx, tenantID, userID, a, req.ReplyTo)
+		err = h.settings.TestServer(ctx, of, a, req.ReplyTo)
 	case req.ConnectionId != nil:
-		err = h.settings.TestConnection(ctx, tenantID, userID, *req.ConnectionId, req.ReplyTo)
+		err = h.settings.TestConnection(ctx, of, *req.ConnectionId, req.ReplyTo)
 	case req.ReplyTo != nil:
-		err = h.settings.SetReplyTo(ctx, tenantID, userID, *req.ReplyTo)
+		err = h.settings.SetReplyTo(ctx, of, *req.ReplyTo)
 	case req.DailyMax != nil:
-		err = h.settings.SetDailyMax(ctx, tenantID, userID, *req.DailyMax)
+		err = h.settings.SetDailyMax(ctx, of, *req.DailyMax)
 	default:
 		c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("give smtp, connectionId, replyTo or dailyMax"))
 		return
@@ -81,21 +88,21 @@ func (h *OrganizationEmailHandler) UpdateOrganizationEmail(c *gin.Context) {
 	if h.failed(c, err) {
 		return
 	}
-	h.answer(c, tenantID)
+	h.answer(c, of)
 }
 
 // DeleteOrganizationEmail implements core.ServerInterface.
-func (h *OrganizationEmailHandler) DeleteOrganizationEmail(c *gin.Context) {
-	tenantID, userID, ok := h.administrator(c)
-	if !ok || h.failed(c, h.settings.Reset(c.Request.Context(), tenantID, userID)) {
+func (h *OrganizationEmailHandler) DeleteOrganizationEmail(c *gin.Context, params core.DeleteOrganizationEmailParams) {
+	of, ok := h.administrator(c, params.Scope)
+	if !ok || h.failed(c, h.settings.Reset(c.Request.Context(), of)) {
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
 
 // ConfirmOrganizationEmail implements core.ServerInterface.
-func (h *OrganizationEmailHandler) ConfirmOrganizationEmail(c *gin.Context) {
-	tenantID, userID, ok := h.administrator(c)
+func (h *OrganizationEmailHandler) ConfirmOrganizationEmail(c *gin.Context, params core.ConfirmOrganizationEmailParams) {
+	of, ok := h.administrator(c, params.Scope)
 	if !ok {
 		return
 	}
@@ -104,10 +111,10 @@ func (h *OrganizationEmailHandler) ConfirmOrganizationEmail(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
 		return
 	}
-	if h.failed(c, h.settings.Confirm(c.Request.Context(), tenantID, userID, req.Code)) {
+	if h.failed(c, h.settings.Confirm(c.Request.Context(), of, req.Code)) {
 		return
 	}
-	h.answer(c, tenantID)
+	h.answer(c, of)
 }
 
 func (h *OrganizationEmailHandler) failed(c *gin.Context, err error) bool {
@@ -136,8 +143,8 @@ func (h *OrganizationEmailHandler) failed(c *gin.Context, err error) bool {
 	return true
 }
 
-func (h *OrganizationEmailHandler) answer(c *gin.Context, tenantID string) {
-	s, err := h.settings.Get(c.Request.Context(), tenantID)
+func (h *OrganizationEmailHandler) answer(c *gin.Context, of coreservice.OrganizationEmailRef) {
+	s, err := h.settings.Get(c.Request.Context(), of)
 	if h.failed(c, err) {
 		return
 	}
@@ -159,7 +166,11 @@ func (h *OrganizationEmailHandler) answer(c *gin.Context, tenantID string) {
 	if s.DNS != nil {
 		out.Dns = &core.OrganizationEmailDns{Domain: s.DNS.Domain, Spf: s.DNS.SPF, Dmarc: s.DNS.DMARC}
 	}
-	out.SentToday = s.SentToday
+	out.SentToday, out.DefaultFrom = s.SentToday, s.DefaultFrom
+	out.Senders = []core.OrganizationEmailScopedSender{}
+	for _, u := range s.Senders {
+		out.Senders = append(out.Senders, core.OrganizationEmailScopedSender{Scope: u.Scope, ConnectionId: u.ConnectionID, From: u.From})
+	}
 	if s.DailyMax > 0 {
 		out.DailyMax = &s.DailyMax
 	}

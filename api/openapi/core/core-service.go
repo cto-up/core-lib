@@ -332,9 +332,33 @@ type DetectMeTimeZoneJSONBody struct {
 	TimeZone string `json:"timeZone"`
 }
 
+// DeleteOrganizationEmailParams defines parameters for DeleteOrganizationEmail.
+type DeleteOrganizationEmailParams struct {
+	// Scope The product's own sender. Without it, the organization's.
+	Scope *OrganizationEmailScope `form:"scope,omitempty" json:"scope,omitempty"`
+}
+
+// GetOrganizationEmailParams defines parameters for GetOrganizationEmail.
+type GetOrganizationEmailParams struct {
+	// Scope The product's own sender. Without it, the organization's.
+	Scope *OrganizationEmailScope `form:"scope,omitempty" json:"scope,omitempty"`
+}
+
+// UpdateOrganizationEmailParams defines parameters for UpdateOrganizationEmail.
+type UpdateOrganizationEmailParams struct {
+	// Scope The product's own sender. Without it, the organization's.
+	Scope *OrganizationEmailScope `form:"scope,omitempty" json:"scope,omitempty"`
+}
+
 // ConfirmOrganizationEmailJSONBody defines parameters for ConfirmOrganizationEmail.
 type ConfirmOrganizationEmailJSONBody struct {
 	Code string `json:"code"`
+}
+
+// ConfirmOrganizationEmailParams defines parameters for ConfirmOrganizationEmail.
+type ConfirmOrganizationEmailParams struct {
+	// Scope The product's own sender. Without it, the organization's.
+	Scope *OrganizationEmailScope `form:"scope,omitempty" json:"scope,omitempty"`
 }
 
 // ListTranslationsParams defines parameters for ListTranslations.
@@ -916,16 +940,16 @@ type ServerInterface interface {
 	DisableWebAuthn(c *gin.Context)
 
 	// (DELETE /api/v1/organization-email)
-	DeleteOrganizationEmail(c *gin.Context)
+	DeleteOrganizationEmail(c *gin.Context, params DeleteOrganizationEmailParams)
 
 	// (GET /api/v1/organization-email)
-	GetOrganizationEmail(c *gin.Context)
+	GetOrganizationEmail(c *gin.Context, params GetOrganizationEmailParams)
 
 	// (PUT /api/v1/organization-email)
-	UpdateOrganizationEmail(c *gin.Context)
+	UpdateOrganizationEmail(c *gin.Context, params UpdateOrganizationEmailParams)
 
 	// (POST /api/v1/organization-email/confirm)
-	ConfirmOrganizationEmail(c *gin.Context)
+	ConfirmOrganizationEmail(c *gin.Context, params ConfirmOrganizationEmailParams)
 
 	// (GET /api/v1/reseller/tenants)
 	ListResellerTenants(c *gin.Context)
@@ -2423,6 +2447,19 @@ func (siw *ServerInterfaceWrapper) DisableWebAuthn(c *gin.Context) {
 // DeleteOrganizationEmail operation middleware
 func (siw *ServerInterfaceWrapper) DeleteOrganizationEmail(c *gin.Context) {
 
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteOrganizationEmailParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "scope", c.Request.URL.Query(), &params.Scope)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -2430,12 +2467,25 @@ func (siw *ServerInterfaceWrapper) DeleteOrganizationEmail(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.DeleteOrganizationEmail(c)
+	siw.Handler.DeleteOrganizationEmail(c, params)
 }
 
 // GetOrganizationEmail operation middleware
 func (siw *ServerInterfaceWrapper) GetOrganizationEmail(c *gin.Context) {
 
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOrganizationEmailParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "scope", c.Request.URL.Query(), &params.Scope)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -2443,12 +2493,25 @@ func (siw *ServerInterfaceWrapper) GetOrganizationEmail(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.GetOrganizationEmail(c)
+	siw.Handler.GetOrganizationEmail(c, params)
 }
 
 // UpdateOrganizationEmail operation middleware
 func (siw *ServerInterfaceWrapper) UpdateOrganizationEmail(c *gin.Context) {
 
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateOrganizationEmailParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "scope", c.Request.URL.Query(), &params.Scope)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -2456,12 +2519,25 @@ func (siw *ServerInterfaceWrapper) UpdateOrganizationEmail(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.UpdateOrganizationEmail(c)
+	siw.Handler.UpdateOrganizationEmail(c, params)
 }
 
 // ConfirmOrganizationEmail operation middleware
 func (siw *ServerInterfaceWrapper) ConfirmOrganizationEmail(c *gin.Context) {
 
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ConfirmOrganizationEmailParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "scope", c.Request.URL.Query(), &params.Scope)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -2469,7 +2545,7 @@ func (siw *ServerInterfaceWrapper) ConfirmOrganizationEmail(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.ConfirmOrganizationEmail(c)
+	siw.Handler.ConfirmOrganizationEmail(c, params)
 }
 
 // ListResellerTenants operation middleware
