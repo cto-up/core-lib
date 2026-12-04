@@ -48,10 +48,12 @@ const MaxAttachmentBytes = 20 << 20
 // 465 or STARTTLS everywhere else. There is no third option — plaintext is not
 // offered, and cert verification is never disabled.
 type Account struct {
-	Host        string
-	Port        int
-	Username    string
-	Password    string
+	Host     string
+	Port     int
+	Username string
+	Password string
+	// AccessToken, when set, signs in by XOAUTH2 in place of Password.
+	AccessToken string
 	From        string
 	FromName    string
 	ImplicitTLS bool
@@ -63,7 +65,8 @@ type Account struct {
 	Ref string
 }
 
-// AccountFromCreds reads a resolved email_smtp connection.
+// AccountFromCreds reads a resolved email_smtp connection, or a mailbox somebody
+// signed in to at their provider.
 //
 // Both engines resolved this map field-for-field in their own copy; the key
 // names are the connection type's, not either engine's.
@@ -73,10 +76,14 @@ func AccountFromCreds(creds map[string]any) (Account, error) {
 		Port:        CredInt(creds, "port", 587),
 		Username:    CredString(creds, "username"),
 		Password:    CredString(creds, "password"),
+		AccessToken: CredString(creds, "access_token"),
 		From:        CredString(creds, "from"),
 		FromName:    CredString(creds, "from_name"),
 		ImplicitTLS: CredBool(creds, "tls"),
 		HELODomain:  CredString(creds, "helo_domain"),
+	}
+	if a.AccessToken != "" {
+		a.Host, a.Port = CredString(creds, "smtp_host"), CredInt(creds, "smtp_port", 587)
 	}
 	if a.Host == "" {
 		return a, fmt.Errorf("this connection has no SMTP server set")
@@ -324,9 +331,12 @@ func attach(ctx context.Context, msg *mail.Msg, as []Attachment) error {
 // platform does not offer at all.
 func (a Account) Client() (*mail.Client, error) {
 	opts := []mail.Option{mail.WithPort(a.Port)}
-	if a.Username == "" {
+	switch {
+	case a.AccessToken != "":
+		opts = append(opts, mail.WithSMTPAuth(mail.SMTPAuthXOAUTH2), mail.WithUsername(a.Username), mail.WithPassword(a.AccessToken))
+	case a.Username == "":
 		opts = append(opts, mail.WithSMTPAuth(mail.SMTPAuthNoAuth))
-	} else {
+	default:
 		opts = append(opts,
 			// Auto-discover rather than a fixed mechanism: providers disagree
 			// about PLAIN versus LOGIN, and picking one turns a working
@@ -398,7 +408,7 @@ func Send(ctx context.Context, a Account, m Message) error {
 	record(ctx, a, m, msg.GetMessageID(), err, false)
 	if err != nil {
 		undo()
-		return fmt.Errorf("send through %s: %w", a.Host, err)
+		return fmt.Errorf("send through %s: %w", a.Host, explained(err))
 	}
 	return nil
 }

@@ -154,6 +154,20 @@ func (s *Server) serve(conn net.Conn) {
 			} else {
 				say("535 5.7.8 bad credentials")
 			}
+		case strings.HasPrefix(upper, "AUTH XOAUTH2 "):
+			given, _ := base64.StdEncoding.DecodeString(line[len("AUTH XOAUTH2 "):])
+			_, want, _ := mailer.XOAuth2{Username: s.Account.Username, AccessToken: s.Account.AccessToken}.Start()
+			signedIn = s.Account.AccessToken != "" && string(given) == string(want)
+			if signedIn {
+				say("235 welcome")
+				continue
+			}
+			// What Gmail does: the reason first, the refusal once it is answered.
+			say("334 " + base64.StdEncoding.EncodeToString([]byte(`{"status":"400"}`)))
+			if _, err := r.ReadString('\n'); err != nil {
+				return
+			}
+			say("535 5.7.8 bad token")
 		case !signedIn && (strings.HasPrefix(upper, "MAIL") || strings.HasPrefix(upper, "RCPT")):
 			say("530 5.7.0 sign in first")
 		case strings.HasPrefix(upper, "MAIL FROM:"):

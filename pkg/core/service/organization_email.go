@@ -265,6 +265,12 @@ func (s *OrganizationEmailService) TestConnection(ctx context.Context, of Organi
 	if errors.Is(err, mailer.ErrNoConnection) {
 		return refused("connection_unknown", "This connection no longer exists. Choose another one.")
 	}
+	if errors.Is(err, mailer.ErrSignInAgain) {
+		return refused("sign_in_again", "This mailbox must be connected again. Open it in Connections and select Connect.")
+	}
+	if errors.Is(err, mailer.ErrSignInUnavailable) {
+		return refused("connection", "The mail provider's sign-in did not answer. Try again in a moment.")
+	}
 	if err != nil {
 		return &OrganizationEmailRefusal{Code: "account_unavailable", Words: "The password of this connection cannot be read. Give it again in Connections."}
 	}

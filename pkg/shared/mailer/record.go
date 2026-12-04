@@ -123,6 +123,12 @@ func classify(err error, composeFailed bool) outcome {
 	if composeFailed {
 		return outcome{status: StatusFailed, errorClass: "compose"}
 	}
+	if errors.Is(err, ErrSignInAgain) {
+		return outcome{status: StatusFailed, errorClass: "sign_in_again"}
+	}
+	if errors.Is(err, ErrSignInUnavailable) {
+		return outcome{status: StatusFailed, errorClass: "connection"}
+	}
 	if errors.Is(err, ErrAccountUnavailable) {
 		return outcome{status: StatusFailed, errorClass: "account_unavailable"}
 	}
@@ -158,11 +164,11 @@ func Refusal(err error) (class, answer string) {
 	o := classify(err, false)
 	var smtp *textproto.Error
 	if errors.As(err, &smtp) {
-		return o.errorClass, smtp.Error()
+		return o.errorClass, withAdvice(smtp.Error())
 	}
 	var se *mail.SendError
 	if errors.As(err, &se) {
-		return o.errorClass, se.Error()
+		return o.errorClass, withAdvice(se.Error())
 	}
 	return o.errorClass, ""
 }

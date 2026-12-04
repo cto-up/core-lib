@@ -30,7 +30,7 @@ func strikesOf(err error) (strikes int32, class, answer string) {
 	}
 	class, answer = Refusal(err)
 	switch class {
-	case "auth", "account_unavailable":
+	case "auth", "account_unavailable", "sign_in_again":
 		return FailingStrikes, class, answer
 	case "dial", "host_refused", "timeout", "tls", "connection", "sender_rejected":
 		return 1, class, answer
@@ -81,6 +81,8 @@ func (l *deliveryLog) followed(ctx context.Context, a Account, tenantID string, 
 		what = "The server refuses the user name or the password."
 	case "account_unavailable":
 		what = "Its password cannot be read."
+	case "sign_in_again":
+		what = "Its provider no longer accepts the sign-in: open the connection in Connections and select Connect."
 	case "sender_rejected":
 		what = "The server does not let this user name send from " + a.From + "."
 	}
