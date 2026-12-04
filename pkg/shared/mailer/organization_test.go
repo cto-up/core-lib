@@ -1,0 +1,120 @@
+//go:build testutils
+
+package mailer_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/cto-up/core-lib/pkg/core/db"
+	"github.com/cto-up/core-lib/pkg/core/db/testutils"
+	"github.com/cto-up/core-lib/pkg/shared/mailer"
+	"github.com/cto-up/core-lib/pkg/shared/mailer/mailtest"
+)
+
+func lastDelivery(t *testing.T, store *db.Store) (account, status, errorClass string) {
+	t.Helper()
+	require.NoError(t, store.ConnPool.QueryRow(context.Background(),
+		`SELECT account, status, coalesce(error_class, '') FROM core_email_deliveries ORDER BY created_at DESC LIMIT 1`).
+		Scan(&account, &status, &errorClass))
+	return
+}
+
+func TestSendSystemPicksTheOrganizationsAccount(t *testing.T) {
+	ctx := context.Background()
+	store := testutils.NewTestStore(t)
+	require.NoError(t, mailer.SetDeliveryLog(store, make([]byte, 32)))
+
+	platform := mailtest.New(t, "noreply@platform.test", false)
+	platform.AsPlatform(t)
+	acme := mailtest.New(t, "team@acme.test", false)
+	accounts := func(_ context.Context, tenantID, id string) (mailer.Account, error) {
+		if tenantID != "acme" || id != "conn-acme" {
+			return mailer.Account{}, errors.New("no such connection")
+		}
+		return acme.Account, nil
+	}
+	mailer.RegisterConnectionAccounts(accounts)
+	t.Cleanup(func() { mailer.RegisterConnectionAccounts(nil) })
+	_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
+		SELECT id, id, id, false, 'owner' FROM unnest(ARRAY['acme', 'gone', 'waiting']) id`)
+	require.NoError(t, err)
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_organization_email (tenant_id, connection_id, pending_id, reply_to, updated_by) VALUES
+		('acme', 'conn-acme', NULL, 'hello@acme.test', 'u'), ('gone', 'conn-deleted', NULL, NULL, 'u'),
+		('waiting', NULL, 'conn-acme', 'hello@waiting.test', 'u')`)
+	require.NoError(t, err)
+
+	send := func(tenant, kind string) error {
+		return mailer.SendSystem(ctx, mailer.Message{Kind: kind, TenantID: tenant, To: []string{"ana@globex.test"}, Subject: "s", Body: "b"})
+	}
+	check := func(t *testing.T, tenant, kind string, own bool, replyTo string) {
+		t.Helper()
+		before := [2]int{len(platform.Messages()), len(acme.Messages())}
+		require.NoError(t, send(tenant, kind))
+		srv, was, account := platform, before[0], mailer.SystemRef
+		if own {
+			srv, was, account = acme, before[1], "conn-acme"
+		}
+		require.Len(t, srv.Messages(), was+1)
+		require.Equal(t, before[0]+before[1]+1, len(platform.Messages())+len(acme.Messages()))
+		m := srv.Messages()[was]
+		require.Equal(t, srv.Account.From, m.From)
+		if replyTo == "" {
+			require.NotContains(t, m.Data, "Reply-To")
+		} else {
+			require.Contains(t, m.Data, "Reply-To: <"+replyTo+">")
+		}
+		got, status, _ := lastDelivery(t, store)
+		require.Equal(t, account, got)
+		require.Equal(t, mailer.StatusAccepted, status)
+	}
+
+	for _, kind := range []string{"core.tenant_invitation", "core.membership_added", "office.meeting_invitation", "agent.notification"} {
+		t.Run("own account: "+kind, func(t *testing.T) { check(t, "acme", kind, true, "hello@acme.test") })
+	}
+	for _, kind := range []string{"core.password_reset", "core.password_set", "core.magic_link", "core.email_verification",
+		"core.signup_attempt", "core.inactive_warning", "core.admin_closure", "core.added_next_year"} {
+		t.Run("platform: "+kind, func(t *testing.T) { check(t, "acme", kind, false, "") })
+	}
+	t.Run("an organization that chose nothing", func(t *testing.T) { check(t, "other", "core.tenant_invitation", false, "") })
+	t.Run("no organization", func(t *testing.T) { check(t, "", "office.meeting_invitation", false, "") })
+	t.Run("an account nobody confirmed is not used", func(t *testing.T) {
+		check(t, "waiting", "core.tenant_invitation", false, "hello@waiting.test")
+	})
+
+	t.Run("a refused login is not sent by the platform", func(t *testing.T) {
+		acme.Account.Password = "changed"
+		good := acme.Account
+		mailer.RegisterConnectionAccounts(func(context.Context, string, string) (mailer.Account, error) {
+			a := good
+			a.Password = "old"
+			return a, nil
+		})
+		defer mailer.RegisterConnectionAccounts(accounts)
+		was := len(platform.Messages())
+		require.ErrorContains(t, send("acme", "core.tenant_invitation"), "535")
+		require.Len(t, platform.Messages(), was)
+		account, status, _ := lastDelivery(t, store)
+		require.Equal(t, "conn-acme", account)
+		require.Equal(t, mailer.StatusFailed, status)
+	})
+
+	t.Run("an unreadable connection is a failed row with its id", func(t *testing.T) {
+		was := len(platform.Messages())
+		require.ErrorIs(t, send("gone", "core.tenant_invitation"), mailer.ErrAccountUnavailable)
+		require.Len(t, platform.Messages(), was)
+		account, status, class := lastDelivery(t, store)
+		require.Equal(t, "conn-deleted", account)
+		require.Equal(t, mailer.StatusFailed, status)
+		require.Equal(t, "account_unavailable", class)
+	})
+
+	t.Run("a product without connections", func(t *testing.T) {
+		mailer.RegisterConnectionAccounts(nil)
+		defer mailer.RegisterConnectionAccounts(accounts)
+		check(t, "acme", "core.tenant_invitation", false, "")
+	})
+}

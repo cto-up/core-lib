@@ -461,7 +461,7 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 			return
 		}
-		mailErr := sendTenantAddedEmail(c, baseAuthClient, welcomeURL, req.Email, tenant.Name)
+		mailErr := sendTenantAddedEmail(c, welcomeURL, req.Email, tenantID.(string), tenant.Name)
 		if mailErr != nil {
 			logger.Err(mailErr).Msg("Failed to send tenant added email")
 		}

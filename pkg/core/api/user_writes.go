@@ -398,7 +398,7 @@ func (o *userOps) addUserMembership(c *gin.Context, scope TenantScope, userID st
 		url, err := getResetPasswordURL(c, target.subdomain)
 		if err != nil {
 			mailErr = fmt.Errorf("build the sign-in link for the notification: %w", err)
-		} else if err := sendTenantAddedEmail(c, client, url, user.Email, target.name); err != nil {
+		} else if err := sendTenantAddedEmail(c, url, user.Email, target.id, target.name); err != nil {
 			mailErr = fmt.Errorf("send tenant added notification: %w", err)
 		}
 		if mailErr != nil {

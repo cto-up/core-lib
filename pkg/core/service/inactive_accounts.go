@@ -155,7 +155,7 @@ func sendInactivityWarning(ctx context.Context, u repository.CoreUser, monthsIna
 	if err != nil {
 		return err
 	}
-	return mailer.Send(ctx, mailer.SystemAccount(), mailer.Message{Kind: "core.inactive_warning", To: []string{u.Email.String},
+	return mailer.SendSystem(ctx, mailer.Message{Kind: "core.inactive_warning", To: []string{u.Email.String},
 		Subject: "Your account will be closed for inactivity", Body: body, HTML: true})
 }
 
@@ -172,6 +172,6 @@ func sendAdminClosureNotice(ctx context.Context, u repository.CoreUser, closure 
 	if err != nil {
 		return err
 	}
-	return mailer.Send(ctx, mailer.SystemAccount(), mailer.Message{Kind: "core.admin_closure", To: []string{u.Email.String},
+	return mailer.SendSystem(ctx, mailer.Message{Kind: "core.admin_closure", To: []string{u.Email.String},
 		Subject: "An administrator closed your account", Body: body, HTML: true})
 }

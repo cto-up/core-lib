@@ -109,6 +109,22 @@ type CoreMigration struct {
 	Dirty   bool  `json:"dirty"`
 }
 
+type CoreOrganizationEmail struct {
+	TenantID         string             `json:"tenant_id"`
+	ConnectionID     pgtype.Text        `json:"connection_id"`
+	PendingID        pgtype.Text        `json:"pending_id"`
+	PendingCodeHmac  []byte             `json:"pending_code_hmac"`
+	PendingExpiresAt pgtype.Timestamptz `json:"pending_expires_at"`
+	PendingAttempts  int32              `json:"pending_attempts"`
+	OwnedIds         []string           `json:"owned_ids"`
+	ReplyTo          pgtype.Text        `json:"reply_to"`
+	ConfirmedAt      pgtype.Timestamptz `json:"confirmed_at"`
+	TestsSince       pgtype.Timestamptz `json:"tests_since"`
+	TestsSent        int32              `json:"tests_sent"`
+	UpdatedBy        string             `json:"updated_by"`
+	UpdatedAt        time.Time          `json:"updated_at"`
+}
+
 type CorePersonalDataAccessLog struct {
 	ID            uuid.UUID   `json:"id"`
 	TenantID      string      `json:"tenant_id"`
