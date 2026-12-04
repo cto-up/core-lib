@@ -44,6 +44,7 @@ type publicMailGuard interface {
 	useProof(ctx context.Context, proof string) error
 	claimNetwork(ctx context.Context, clientIP, email string) error
 	canReceive(ctx context.Context, email string) bool
+	stopped(ctx context.Context) (bool, error)
 }
 
 type mailGuard struct {
@@ -138,6 +139,12 @@ func (g *mailGuard) canReceive(ctx context.Context, email string) bool {
 	return ok || err != nil
 }
 
+// stopped is the platform's sender writing to no new address (office#504).
+func (g *mailGuard) stopped(ctx context.Context) (bool, error) {
+	s, err := g.store.GetMailSender(ctx)
+	return s.StoppedAt.Valid, err
+}
+
 // networkOf is the address itself for IPv4 and its /64 for IPv6, which one
 // subscriber owns whole.
 func networkOf(clientIP string) string {
@@ -189,6 +196,18 @@ func (uh *UserHandler) guardPublicMail(c *gin.Context, proof *string, email stri
 		logger.Err(err).Msg("Failed to verify the check against bots")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return false
+	}
+	if newAddress {
+		stopped, err := uh.mailGuard.stopped(ctx)
+		if err != nil {
+			logger.Err(err).Msg("Failed to read the state of the platform's sender")
+			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+			return false
+		}
+		if stopped {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"code": "sign_up_paused", "message": "Sign-up is paused. Try again later."})
+			return false
+		}
 	}
 	if newAddress && !uh.mailGuard.canReceive(ctx, email) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "address_unreachable", "message": "We can't write to this address. Is it spelled right?"})

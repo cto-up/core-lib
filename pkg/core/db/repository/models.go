@@ -104,6 +104,15 @@ type CoreHumanChecksUsed struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+type CoreMailSender struct {
+	ID            bool               `json:"id"`
+	CountedFrom   time.Time          `json:"counted_from"`
+	WarnedAt      pgtype.Timestamptz `json:"warned_at"`
+	StoppedAt     pgtype.Timestamptz `json:"stopped_at"`
+	StoppedReason pgtype.Text        `json:"stopped_reason"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
 type CoreMigration struct {
 	Version int64 `json:"version"`
 	Dirty   bool  `json:"dirty"`

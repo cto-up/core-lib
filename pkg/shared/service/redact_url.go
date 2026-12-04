@@ -8,7 +8,7 @@ import (
 
 // capabilityPath matches a path segment that is itself a bearer credential:
 // agent-lib's external approval and form links (hub#784).
-var capabilityPath = regexp.MustCompile(`(/external/(?:approvals|forms))/[^/]+`)
+var capabilityPath = regexp.MustCompile(`(/external/(?:approvals|forms)|/mail-events)/[^/]+`)
 
 // secretQueryKeys name query parameters that carry a credential: Kratos
 // recovery and verification links (token, code) and OAuth callbacks.

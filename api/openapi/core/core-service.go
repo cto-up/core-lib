@@ -470,6 +470,9 @@ type HandleRecoveryParams struct {
 	Token string `form:"token" json:"token"`
 }
 
+// ReceiveMailEventsJSONBody defines parameters for ReceiveMailEvents.
+type ReceiveMailEventsJSONBody = interface{}
+
 // ResetPasswordRequestJSONBody defines parameters for ResetPasswordRequest.
 type ResetPasswordRequestJSONBody struct {
 	// Email email
@@ -553,6 +556,11 @@ type SummarizeEmailDeliveriesParams struct {
 
 	// To sent before (default now)
 	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// UpdateMailSenderJSONBody defines parameters for UpdateMailSender.
+type UpdateMailSenderJSONBody struct {
+	Stopped bool `json:"stopped"`
 }
 
 // ListTenantsParams defines parameters for ListTenants.
@@ -716,6 +724,9 @@ type UpdateUserStatusJSONRequestBody UpdateUserStatusJSONBody
 // IdentifyUserJSONRequestBody defines body for IdentifyUser for application/json ContentType.
 type IdentifyUserJSONRequestBody = Identify
 
+// ReceiveMailEventsJSONRequestBody defines body for ReceiveMailEvents for application/json ContentType.
+type ReceiveMailEventsJSONRequestBody = ReceiveMailEventsJSONBody
+
 // ResetPasswordRequestJSONRequestBody defines body for ResetPasswordRequest for application/json ContentType.
 type ResetPasswordRequestJSONRequestBody ResetPasswordRequestJSONBody
 
@@ -730,6 +741,9 @@ type AddGlobalConfigJSONRequestBody AddGlobalConfigJSONBody
 
 // UpdateGlobalConfigJSONRequestBody defines body for UpdateGlobalConfig for application/json ContentType.
 type UpdateGlobalConfigJSONRequestBody UpdateGlobalConfigJSONBody
+
+// UpdateMailSenderJSONRequestBody defines body for UpdateMailSender for application/json ContentType.
+type UpdateMailSenderJSONRequestBody UpdateMailSenderJSONBody
 
 // UpdateTenantFeatureLicensesJSONRequestBody defines body for UpdateTenantFeatureLicenses for application/json ContentType.
 type UpdateTenantFeatureLicensesJSONRequestBody = TenantFeatureLicenses
@@ -1018,6 +1032,9 @@ type ServerInterface interface {
 	// Decline the invitation to the tenant of the current host
 	// (POST /public-api/v1/invitations/reject)
 	RejectInvitation(c *gin.Context)
+
+	// (POST /public-api/v1/mail-events/{secret})
+	ReceiveMailEvents(c *gin.Context, secret string)
 	// The caller's workspaces, on any host
 	// (GET /public-api/v1/me/tenants)
 	ListMyTenantsAnyHost(c *gin.Context)
@@ -1063,6 +1080,12 @@ type ServerInterface interface {
 
 	// (GET /superadmin-api/v1/email-deliveries/summary)
 	SummarizeEmailDeliveries(c *gin.Context, params SummarizeEmailDeliveriesParams)
+
+	// (GET /superadmin-api/v1/mail-sender)
+	GetMailSender(c *gin.Context)
+
+	// (PUT /superadmin-api/v1/mail-sender)
+	UpdateMailSender(c *gin.Context)
 
 	// (GET /superadmin-api/v1/tenant/{tenantid}/feature-licenses)
 	GetTenantFeatureLicenses(c *gin.Context, tenantid openapi_types.UUID)
@@ -3398,6 +3421,30 @@ func (siw *ServerInterfaceWrapper) RejectInvitation(c *gin.Context) {
 	siw.Handler.RejectInvitation(c)
 }
 
+// ReceiveMailEvents operation middleware
+func (siw *ServerInterfaceWrapper) ReceiveMailEvents(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "secret" -------------
+	var secret string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "secret", c.Param("secret"), &secret, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter secret: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReceiveMailEvents(c, secret)
+}
+
 // ListMyTenantsAnyHost operation middleware
 func (siw *ServerInterfaceWrapper) ListMyTenantsAnyHost(c *gin.Context) {
 
@@ -3811,6 +3858,32 @@ func (siw *ServerInterfaceWrapper) SummarizeEmailDeliveries(c *gin.Context) {
 	}
 
 	siw.Handler.SummarizeEmailDeliveries(c, params)
+}
+
+// GetMailSender operation middleware
+func (siw *ServerInterfaceWrapper) GetMailSender(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMailSender(c)
+}
+
+// UpdateMailSender operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMailSender(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateMailSender(c)
 }
 
 // GetTenantFeatureLicenses operation middleware
@@ -4825,6 +4898,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/public-api/v1/health", wrapper.GetHealthCheck)
 	router.POST(options.BaseURL+"/public-api/v1/invitations/accept", wrapper.AcceptInvitation)
 	router.POST(options.BaseURL+"/public-api/v1/invitations/reject", wrapper.RejectInvitation)
+	router.POST(options.BaseURL+"/public-api/v1/mail-events/:secret", wrapper.ReceiveMailEvents)
 	router.GET(options.BaseURL+"/public-api/v1/me/tenants", wrapper.ListMyTenantsAnyHost)
 	router.POST(options.BaseURL+"/public-api/v1/password-reset-request", wrapper.ResetPasswordRequest)
 	router.POST(options.BaseURL+"/public-api/v1/sign-up", wrapper.Signup)
@@ -4840,6 +4914,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/superadmin-api/v1/configs/global-configs/:id", wrapper.GetGlobalConfigByID)
 	router.PUT(options.BaseURL+"/superadmin-api/v1/configs/global-configs/:id", wrapper.UpdateGlobalConfig)
 	router.GET(options.BaseURL+"/superadmin-api/v1/email-deliveries/summary", wrapper.SummarizeEmailDeliveries)
+	router.GET(options.BaseURL+"/superadmin-api/v1/mail-sender", wrapper.GetMailSender)
+	router.PUT(options.BaseURL+"/superadmin-api/v1/mail-sender", wrapper.UpdateMailSender)
 	router.GET(options.BaseURL+"/superadmin-api/v1/tenant/:tenantid/feature-licenses", wrapper.GetTenantFeatureLicenses)
 	router.PUT(options.BaseURL+"/superadmin-api/v1/tenant/:tenantid/feature-licenses", wrapper.UpdateTenantFeatureLicenses)
 	router.GET(options.BaseURL+"/superadmin-api/v1/tenant/:tenantid/features", wrapper.GetTenantFeatures)

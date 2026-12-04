@@ -24,6 +24,11 @@ const (
 	StatusAccepted = "accepted"
 	StatusRejected = "rejected"
 	StatusFailed   = "failed"
+	// What the provider reported after the relay took it.
+	StatusBounced    = "bounced"
+	StatusComplained = "complained"
+	// StatusSuppressed is not sent, on purpose: the error class says why.
+	StatusSuppressed = "suppressed"
 )
 
 // DeliveryRetention is how long a delivery row is kept.
@@ -149,7 +154,10 @@ func rejectedClass(r mail.SendErrReason) string {
 // record writes one row per recipient. It never changes what Send returns: a
 // failed write is logged and counted, nothing more.
 func record(ctx context.Context, a Account, m Message, messageID string, sendErr error, composeFailed bool) {
-	o := classify(sendErr, composeFailed)
+	recordOutcome(ctx, a, m, recipients(m), messageID, classify(sendErr, composeFailed))
+}
+
+func recordOutcome(ctx context.Context, a Account, m Message, to []recipient, messageID string, o outcome) {
 	sendsTotal.WithLabelValues(m.Kind, o.status).Inc()
 
 	l := installed.Load()
@@ -167,7 +175,7 @@ func record(ctx context.Context, a Account, m Message, messageID string, sendErr
 	logger := util.GetLoggerFromCtx(ctx)
 	q := l.store.Queries
 
-	for _, r := range recipients(m) {
+	for _, r := range to {
 		mac, err := recipientHMAC(l.key, tenantID, r.address)
 		if err == nil {
 			err = q.InsertEmailDelivery(writeCtx, repository.InsertEmailDeliveryParams{

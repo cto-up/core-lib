@@ -1,0 +1,22 @@
+post:
+  description: >
+    Where the email provider reports bounces and spam complaints (Brevo's
+    transactional webhook, one event or a list). Events about other emails are
+    ignored. 404 unless the secret is MAIL_EVENTS_SECRET.
+  operationId: receiveMailEvents
+  parameters:
+    - name: secret
+      in: path
+      required: true
+      schema:
+        type: string
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema: {}
+  responses:
+    "204":
+      description: taken
+    "404":
+      description: unknown address

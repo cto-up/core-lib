@@ -34,6 +34,7 @@ func (openGuard) challenge() (humancheck.Challenge, error)           { return hu
 func (openGuard) useProof(context.Context, string) error             { return nil }
 func (openGuard) claimNetwork(context.Context, string, string) error { return nil }
 func (openGuard) canReceive(context.Context, string) bool            { return true }
+func (openGuard) stopped(context.Context) (bool, error)              { return false, nil }
 
 func useMailKey(t *testing.T) {
 	t.Helper()

@@ -86,21 +86,20 @@ func (o *userOps) addUser(c *gin.Context, scope TenantScope) {
 		return
 	}
 
-	if !silent {
-		url, err := getWelcomeEmailURL(c, target.subdomain)
-		if err != nil {
-			logger.Err(err).Msg("Failed to get welcome email URL")
-			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-			return
-		}
-		if err := sendWelcomeEmail(c, client, url, req.Email); err != nil {
-			logger.Err(err).Msg("Failed to send welcome email")
-			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-			return
-		}
+	if silent {
+		c.JSON(http.StatusCreated, user)
+		return
 	}
-
-	c.JSON(http.StatusCreated, user)
+	// The account exists either way: an error here would have the administrator
+	// try again and read that the address is taken.
+	url, mailErr := getWelcomeEmailURL(c, target.subdomain)
+	if mailErr == nil {
+		mailErr = sendWelcomeEmail(c, client, url, req.Email)
+	}
+	if mailErr != nil {
+		logger.Err(mailErr).Msg("Account created but its owner was not told")
+	}
+	c.JSON(http.StatusCreated, signupResponse{CoreUser: user, emailOutcome: emailOutcomeOf(mailErr)})
 }
 
 func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {

@@ -146,7 +146,7 @@ func TestProcessInactiveAccounts_Integration(t *testing.T) {
 		require.NoError(t, svc.ProcessInactiveAccounts(ctx, warnDay))
 		assert.Empty(t, sent, "silence before last_seen_at existed is not inactivity")
 
-		require.NoError(t, svc.ProcessInactiveAccounts(ctx, lastSeenTrackedSince.AddDate(0, 35, 1)))
+		require.NoError(t, svc.ProcessInactiveAccounts(ctx, db.LastSeenTrackedSince.AddDate(0, 35, 1)))
 		assert.Len(t, sent, 1)
 	})
 

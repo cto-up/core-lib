@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
+	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	"github.com/cto-up/core-lib/pkg/shared/util"
@@ -39,11 +40,6 @@ const (
 	adminClosureTemplate = "account-closure-scheduled-by-admin.html"
 )
 
-// lastSeenTrackedSince is when core_users.last_seen_at started being stamped
-// (migration 20260822174405). An account never stamped has been quiet at most
-// since then, whatever its created_at says.
-var lastSeenTrackedSince = time.Date(2026, 8, 22, 0, 0, 0, 0, time.UTC)
-
 // ProcessInactiveAccounts warns accounts a month before they reach the
 // configured inactivity period, and closes those warned a month ago that are
 // still quiet. Closing is ScheduleDeletion: the grace period, the cancel path
@@ -61,7 +57,7 @@ func (s *MembershipLifecycleService) ProcessInactiveAccounts(ctx context.Context
 
 	due, err := s.store.ListUsersDueForInactivityDeletion(ctx, repository.ListUsersDueForInactivityDeletionParams{
 		WarnedBefore: now.AddDate(0, -InactivityWarningMonths, 0),
-		TrackedSince: lastSeenTrackedSince,
+		TrackedSince: db.LastSeenTrackedSince,
 		Cutoff:       now.AddDate(0, -months, 0),
 		RowLimit:     sweepPage,
 	})
@@ -82,7 +78,7 @@ func (s *MembershipLifecycleService) ProcessInactiveAccounts(ctx context.Context
 	}
 
 	toWarn, err := s.store.ListUsersToWarnOfInactivity(ctx, repository.ListUsersToWarnOfInactivityParams{
-		TrackedSince: lastSeenTrackedSince,
+		TrackedSince: db.LastSeenTrackedSince,
 		Cutoff:       now.AddDate(0, -(months - InactivityWarningMonths), 0),
 		RowLimit:     sweepPage,
 	})
@@ -139,10 +135,10 @@ func lastActivity(u repository.CoreUser) time.Time {
 	if u.LastSeenAt.Valid {
 		return u.LastSeenAt.Time
 	}
-	if u.CreatedAt.After(lastSeenTrackedSince) {
+	if u.CreatedAt.After(db.LastSeenTrackedSince) {
 		return u.CreatedAt
 	}
-	return lastSeenTrackedSince
+	return db.LastSeenTrackedSince
 }
 
 func sendInactivityWarning(ctx context.Context, u repository.CoreUser, monthsInactive int, closesOn time.Time) error {

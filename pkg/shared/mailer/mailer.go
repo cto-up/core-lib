@@ -350,7 +350,14 @@ func (a Account) Client() (*mail.Client, error) {
 
 // Send composes and delivers in one call, which is what both callers want.
 // Compose separately only when the message itself is under test.
+//
+// Recipients that must not be written to now are left out; when nobody is left,
+// the error says why (see ErrSenderStopped).
 func Send(ctx context.Context, a Account, m Message) error {
+	m, withheld := withhold(ctx, a, m)
+	if withheld != nil && len(m.To) == 0 {
+		return withheld
+	}
 	msg, err := Compose(ctx, a, m)
 	if err != nil {
 		record(ctx, a, m, "", err, true)
@@ -360,6 +367,11 @@ func Send(ctx context.Context, a Account, m Message) error {
 	if err != nil {
 		record(ctx, a, m, "", err, false)
 		return fmt.Errorf("reach %s: %w", a.Host, err)
+	}
+	if a.Ref == SystemRef {
+		// Brevo gives this header back with a bounce, whatever Message-ID its
+		// relay puts on the email.
+		msg.SetGenHeader("X-Mailin-custom", msg.GetMessageID())
 	}
 	err = client.DialAndSendWithContext(ctx, msg)
 	record(ctx, a, m, msg.GetMessageID(), err, false)

@@ -1,0 +1,34 @@
+get:
+  description: >
+    The platform's sender over the last 7 days: what left, what came back by kind
+    and by organization, and whether it is stopped. SUPER_ADMIN only.
+  operationId: getMailSender
+  responses:
+    "200":
+      description: the sender
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/MailSender"
+put:
+  description: >
+    Stops email to addresses nobody confirmed (sign-up, invitations, guests), or
+    opens it again, which starts the count from now. SUPER_ADMIN only.
+  operationId: updateMailSender
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [stopped]
+          properties:
+            stopped:
+              type: boolean
+  responses:
+    "200":
+      description: the sender
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/MailSender"

@@ -46,9 +46,12 @@ const (
 
 // Defines values for EmailDeliveryStatus.
 const (
-	EmailDeliveryStatusAccepted EmailDeliveryStatus = "accepted"
-	EmailDeliveryStatusFailed   EmailDeliveryStatus = "failed"
-	EmailDeliveryStatusRejected EmailDeliveryStatus = "rejected"
+	EmailDeliveryStatusAccepted   EmailDeliveryStatus = "accepted"
+	EmailDeliveryStatusBounced    EmailDeliveryStatus = "bounced"
+	EmailDeliveryStatusComplained EmailDeliveryStatus = "complained"
+	EmailDeliveryStatusFailed     EmailDeliveryStatus = "failed"
+	EmailDeliveryStatusRejected   EmailDeliveryStatus = "rejected"
+	EmailDeliveryStatusSuppressed EmailDeliveryStatus = "suppressed"
 )
 
 // Defines values for HealthResponseChecksStatus.
@@ -96,6 +99,13 @@ const (
 const (
 	Aal1 MFAStatusAal = "aal1"
 	Aal2 MFAStatusAal = "aal2"
+)
+
+// Defines values for MailSenderStoppedReason.
+const (
+	Bounces    MailSenderStoppedReason = "bounces"
+	Complaints MailSenderStoppedReason = "complaints"
+	Person     MailSenderStoppedReason = "person"
 )
 
 // Defines values for MemberActionRefusalReason.
@@ -400,7 +410,7 @@ type EmailDelivery struct {
 	RecipientRole   EmailDeliveryRecipientRole `json:"recipientRole"`
 	SmtpCode        *int32                     `json:"smtpCode"`
 
-	// Status accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay
+	// Status accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay; bounced = the address does not exist; complained = reported as spam; suppressed = not sent on purpose, errorClass says why
 	Status EmailDeliveryStatus `json:"status"`
 }
 
@@ -412,11 +422,11 @@ type EmailDeliveryCount struct {
 	Count int64  `json:"count"`
 	Kind  string `json:"kind"`
 
-	// Status accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay
+	// Status accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay; bounced = the address does not exist; complained = reported as spam; suppressed = not sent on purpose, errorClass says why
 	Status EmailDeliveryStatus `json:"status"`
 }
 
-// EmailDeliveryStatus accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay
+// EmailDeliveryStatus accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay; bounced = the address does not exist; complained = reported as spam; suppressed = not sent on purpose, errorClass says why
 type EmailDeliveryStatus string
 
 // ErrorSchema defines model for ErrorSchema.
@@ -568,6 +578,32 @@ type MFAStatus struct {
 
 // MFAStatusAal Current Authenticator Assurance Level
 type MFAStatusAal string
+
+// MailSender defines model for MailSender.
+type MailSender struct {
+	Bounced7d     int64                    `json:"bounced7d"`
+	ByKind        []MailSenderGroup        `json:"byKind"`
+	ByTenant      []MailSenderGroup        `json:"byTenant"`
+	Complained7d  int64                    `json:"complained7d"`
+	Sent7d        int64                    `json:"sent7d"`
+	Stopped       bool                     `json:"stopped"`
+	StoppedAt     *time.Time               `json:"stoppedAt,omitempty"`
+	StoppedReason *MailSenderStoppedReason `json:"stoppedReason,omitempty"`
+}
+
+// MailSenderStoppedReason defines model for MailSender.StoppedReason.
+type MailSenderStoppedReason string
+
+// MailSenderGroup defines model for MailSenderGroup.
+type MailSenderGroup struct {
+	Bounced    int64 `json:"bounced"`
+	Complained int64 `json:"complained"`
+
+	// Id the kind of email, or the organization; empty for email that belongs to none
+	Id   string `json:"id"`
+	Name string `json:"name"`
+	Sent int64  `json:"sent"`
+}
 
 // MeTimeZone defines model for MeTimeZone.
 type MeTimeZone struct {

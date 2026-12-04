@@ -149,6 +149,10 @@ type Email struct {
 	// email delivery log stores instead of an address (ADR 090 §4). Kept out
 	// of the database so a dump cannot be matched against known addresses.
 	RecipientKey string
+
+	// EventsSecret (MAIL_EVENTS_SECRET) is the last part of the address the
+	// email provider posts bounces and complaints to. Empty closes it.
+	EventsSecret string
 }
 
 // SMTP is the relay that actually sends it.

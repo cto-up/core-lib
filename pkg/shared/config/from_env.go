@@ -23,6 +23,7 @@ func FromEnv() Config {
 		Email: Email{
 			SystemFrom:   os.Getenv("SYSTEM_EMAIL"),
 			RecipientKey: os.Getenv("MAIL_RECIPIENT_KEY"),
+			EventsSecret: os.Getenv("MAIL_EVENTS_SECRET"),
 		},
 		Database: Database{
 			URL:      os.Getenv("DATABASE_URL"),

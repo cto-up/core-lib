@@ -227,6 +227,10 @@ paths:
     $ref: "./parts/admin/email-deliveries-path.yaml"
   /superadmin-api/v1/email-deliveries/summary:
     $ref: "./parts/admin/super-admin-email-deliveries-summary-path.yaml"
+  /superadmin-api/v1/mail-sender:
+    $ref: "./parts/admin/super-admin-mail-sender-path.yaml"
+  /public-api/v1/mail-events/{secret}:
+    $ref: "./parts/mail-events-path.yaml"
 
   # A member's data-protection rights, exercised by an admin on their behalf
   # (ADMIN & SUPER_ADMIN; the super-admin twins name the tenant)

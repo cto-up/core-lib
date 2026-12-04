@@ -1,8 +1,11 @@
 package core
 
 import (
+	"errors"
+
 	"github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
+	"github.com/cto-up/core-lib/pkg/shared/mailer"
 )
 
 // emailOutcome rides beside the result of a write that also sends a mail. The
@@ -11,9 +14,14 @@ import (
 type emailOutcome struct {
 	EmailSent  bool   `json:"email_sent"`
 	EmailError string `json:"email_error,omitempty"`
+	// EmailCode names the causes a page has words for.
+	EmailCode string `json:"email_code,omitempty"`
 }
 
 func emailOutcomeOf(err error) emailOutcome {
+	if errors.Is(err, mailer.ErrSenderStopped) {
+		return emailOutcome{EmailError: err.Error(), EmailCode: "sender_stopped"}
+	}
 	if err != nil {
 		return emailOutcome{EmailError: err.Error()}
 	}
