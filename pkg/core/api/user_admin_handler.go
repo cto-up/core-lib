@@ -387,10 +387,8 @@ func (uh *UserAdminHandler) ImportUsersFromAdmin(c *gin.Context) {
 					errors = append(errors, ImportError{
 						Line:  lineNum,
 						Email: email,
-						Error: fmt.Sprintf("error sending welcome email: %v", err),
+						Error: fmt.Sprintf("added, but no email went out: %v", err),
 					})
-					failed++
-					continue
 				}
 			}
 

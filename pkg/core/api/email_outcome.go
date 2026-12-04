@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"net/url"
 	"time"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
@@ -19,6 +20,15 @@ type emailOutcome struct {
 	EmailCode string `json:"email_code,omitempty"`
 	// EmailSince is when the address bounced or its owner complained.
 	EmailSince *time.Time `json:"email_since,omitempty"`
+	// EmailSite is where the person signs in, for whoever tells them instead.
+	EmailSite string `json:"email_site,omitempty"`
+}
+
+func (o emailOutcome) at(signIn string) emailOutcome {
+	if u, err := url.Parse(signIn); err == nil && !o.EmailSent {
+		o.EmailSite = u.Host
+	}
+	return o
 }
 
 func emailOutcomeOf(err error) emailOutcome {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 
 	"github.com/cto-up/core-lib/api/helpers"
@@ -364,6 +365,10 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 	}
 
 	err = resetPasswordRequest(c, baseAuthClient, url, req.Email)
+	if errors.Is(err, mailer.ErrSuppressed) || errors.Is(err, mailer.ErrSenderStopped) {
+		// The answer an unknown address gets.
+		err = nil
+	}
 	if err != nil {
 		logger.Err(err).Msg("Failed to send password reset email")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))

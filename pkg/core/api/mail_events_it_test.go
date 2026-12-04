@@ -212,5 +212,6 @@ func TestAddUserAnswers201WhenItsEmailDoesNotLeave(t *testing.T) {
 	})
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"email_sent":false`)
+	require.Contains(t, w.Body.String(), `"email_site":"acme.ctoup.localhost:5173"`)
 	require.Equal(t, 1, users.creates)
 }

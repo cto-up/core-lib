@@ -99,7 +99,7 @@ func (o *userOps) addUser(c *gin.Context, scope TenantScope) {
 	if mailErr != nil {
 		logger.Err(mailErr).Msg("Account created but its owner was not told")
 	}
-	c.JSON(http.StatusCreated, signupResponse{CoreUser: user, emailOutcome: emailOutcomeOf(mailErr)})
+	c.JSON(http.StatusCreated, signupResponse{CoreUser: user, emailOutcome: emailOutcomeOf(mailErr).at(url)})
 }
 
 func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {
@@ -388,13 +388,15 @@ func (o *userOps) addUserMembership(c *gin.Context, scope TenantScope, userID st
 	// The membership exists either way, so a failed notification does not fail
 	// the request; it is reported beside the user instead.
 	var mailErr error
+	var url string
 	if target.name == "" {
 		mailErr = errors.New("neither a tenant name nor a subdomain was available for the mail, so no notification was sent")
 	} else {
 		// A sign-in link for the tenant they were just added to, which is what
 		// the /admin-api path sent; the super-admin path sent the tenant root,
 		// where an unauthenticated visitor lands on a sign-in page anyway.
-		url, err := getResetPasswordURL(c, target.subdomain)
+		var err error
+		url, err = getResetPasswordURL(c, target.subdomain)
 		if err != nil {
 			mailErr = fmt.Errorf("build the sign-in link for the notification: %w", err)
 		} else if err := sendTenantAddedEmail(c, url, user.Email, target.id, target.name); err != nil {
@@ -405,5 +407,5 @@ func (o *userOps) addUserMembership(c *gin.Context, scope TenantScope, userID st
 		}
 	}
 
-	c.JSON(http.StatusCreated, userWithEmail{User: user, emailOutcome: emailOutcomeOf(mailErr)})
+	c.JSON(http.StatusCreated, userWithEmail{User: user, emailOutcome: emailOutcomeOf(mailErr).at(url)})
 }
