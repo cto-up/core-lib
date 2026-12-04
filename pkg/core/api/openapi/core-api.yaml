@@ -225,6 +225,8 @@ paths:
   # Email delivery log (ADR 090): tenant ADMIN rows, SUPER_ADMIN counts
   /admin-api/v1/email-deliveries:
     $ref: "./parts/admin/email-deliveries-path.yaml"
+  /admin-api/v1/email-deliveries/{id}/write-again:
+    $ref: "./parts/admin/email-delivery-write-again-path.yaml"
   /superadmin-api/v1/email-deliveries/summary:
     $ref: "./parts/admin/super-admin-email-deliveries-summary-path.yaml"
   /superadmin-api/v1/mail-sender:

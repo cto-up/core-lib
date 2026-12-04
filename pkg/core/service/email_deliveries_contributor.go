@@ -115,6 +115,10 @@ func EraseEmailDeliveries(ctx context.Context, store *db.Store, tenantID, addres
 	if err != nil {
 		return 0, err
 	}
+	// A spam report stays: it is what keeps us from writing to them again.
+	if _, err := store.AllowEmailAddress(ctx, repository.AllowEmailAddressParams{TenantID: tenantID, RecipientHmac: mac}); err != nil {
+		return 0, err
+	}
 	return store.DeleteEmailDeliveriesForRecipient(ctx, repository.DeleteEmailDeliveriesForRecipientParams{
 		TenantID: pgtype.Text{String: tenantID, Valid: tenantID != ""}, RecipientHmac: mac,
 	})

@@ -62,20 +62,28 @@ type CoreClientApplication struct {
 }
 
 type CoreEmailDelivery struct {
-	ID              uuid.UUID   `json:"id"`
-	CreatedAt       time.Time   `json:"created_at"`
-	TenantID        pgtype.Text `json:"tenant_id"`
-	Kind            string      `json:"kind"`
-	OriginType      pgtype.Text `json:"origin_type"`
-	OriginID        pgtype.Text `json:"origin_id"`
-	Account         string      `json:"account"`
-	RecipientHmac   []byte      `json:"recipient_hmac"`
-	RecipientMasked string      `json:"recipient_masked"`
-	RecipientRole   string      `json:"recipient_role"`
-	Status          string      `json:"status"`
-	SmtpCode        pgtype.Int4 `json:"smtp_code"`
-	ErrorClass      pgtype.Text `json:"error_class"`
-	MessageID       pgtype.Text `json:"message_id"`
+	ID              uuid.UUID          `json:"id"`
+	CreatedAt       time.Time          `json:"created_at"`
+	TenantID        pgtype.Text        `json:"tenant_id"`
+	Kind            string             `json:"kind"`
+	OriginType      pgtype.Text        `json:"origin_type"`
+	OriginID        pgtype.Text        `json:"origin_id"`
+	Account         string             `json:"account"`
+	RecipientHmac   []byte             `json:"recipient_hmac"`
+	RecipientMasked string             `json:"recipient_masked"`
+	RecipientRole   string             `json:"recipient_role"`
+	Status          string             `json:"status"`
+	SmtpCode        pgtype.Int4        `json:"smtp_code"`
+	ErrorClass      pgtype.Text        `json:"error_class"`
+	MessageID       pgtype.Text        `json:"message_id"`
+	SuppressedSince pgtype.Timestamptz `json:"suppressed_since"`
+}
+
+type CoreEmailSuppression struct {
+	TenantID      string    `json:"tenant_id"`
+	RecipientHmac []byte    `json:"recipient_hmac"`
+	Reason        string    `json:"reason"`
+	Since         time.Time `json:"since"`
 }
 
 type CoreEmailVerificationToken struct {

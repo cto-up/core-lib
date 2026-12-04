@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -36,27 +37,28 @@ const insertEmailDelivery = `-- name: InsertEmailDelivery :exec
 INSERT INTO core_email_deliveries (
     tenant_id, kind, origin_type, origin_id, account,
     recipient_hmac, recipient_masked, recipient_role,
-    status, smtp_code, error_class, message_id
+    status, smtp_code, error_class, message_id, suppressed_since
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
-    $9, $10, $11, $12
+    $9, $10, $11, $12, $13
 )
 `
 
 type InsertEmailDeliveryParams struct {
-	TenantID        pgtype.Text `json:"tenant_id"`
-	Kind            string      `json:"kind"`
-	OriginType      pgtype.Text `json:"origin_type"`
-	OriginID        pgtype.Text `json:"origin_id"`
-	Account         string      `json:"account"`
-	RecipientHmac   []byte      `json:"recipient_hmac"`
-	RecipientMasked string      `json:"recipient_masked"`
-	RecipientRole   string      `json:"recipient_role"`
-	Status          string      `json:"status"`
-	SmtpCode        pgtype.Int4 `json:"smtp_code"`
-	ErrorClass      pgtype.Text `json:"error_class"`
-	MessageID       pgtype.Text `json:"message_id"`
+	TenantID        pgtype.Text        `json:"tenant_id"`
+	Kind            string             `json:"kind"`
+	OriginType      pgtype.Text        `json:"origin_type"`
+	OriginID        pgtype.Text        `json:"origin_id"`
+	Account         string             `json:"account"`
+	RecipientHmac   []byte             `json:"recipient_hmac"`
+	RecipientMasked string             `json:"recipient_masked"`
+	RecipientRole   string             `json:"recipient_role"`
+	Status          string             `json:"status"`
+	SmtpCode        pgtype.Int4        `json:"smtp_code"`
+	ErrorClass      pgtype.Text        `json:"error_class"`
+	MessageID       pgtype.Text        `json:"message_id"`
+	SuppressedSince pgtype.Timestamptz `json:"suppressed_since"`
 }
 
 func (q *Queries) InsertEmailDelivery(ctx context.Context, arg InsertEmailDeliveryParams) error {
@@ -73,24 +75,30 @@ func (q *Queries) InsertEmailDelivery(ctx context.Context, arg InsertEmailDelive
 		arg.SmtpCode,
 		arg.ErrorClass,
 		arg.MessageID,
+		arg.SuppressedSince,
 	)
 	return err
 }
 
 const listEmailDeliveries = `-- name: ListEmailDeliveries :many
-SELECT id, created_at, tenant_id, kind, origin_type, origin_id, account, recipient_hmac, recipient_masked, recipient_role, status, smtp_code, error_class, message_id FROM core_email_deliveries
-WHERE tenant_id = $1
-  AND ($2::text IS NULL OR status = $2::text)
-  AND ($3::text IS NULL OR kind = $3::text)
-  AND ($4::timestamptz IS NULL OR created_at >= $4::timestamptz)
-  AND ($5::timestamptz IS NULL OR created_at < $5::timestamptz)
-  AND ($6::bytea IS NULL OR recipient_hmac = $6::bytea)
-ORDER BY created_at DESC, id
+SELECT d.id, d.created_at, d.tenant_id, d.kind, d.origin_type, d.origin_id, d.account, d.recipient_hmac, d.recipient_masked, d.recipient_role, d.status, d.smtp_code, d.error_class, d.message_id, d.suppressed_since, EXISTS (
+    SELECT 1 FROM core_email_suppressions s
+    WHERE s.tenant_id = d.tenant_id
+      AND s.recipient_hmac = d.recipient_hmac AND s.reason = 'bounced'
+) AS address_bounced
+FROM core_email_deliveries d
+WHERE d.tenant_id = $1::text
+  AND ($2::text IS NULL OR d.status = $2::text)
+  AND ($3::text IS NULL OR d.kind = $3::text)
+  AND ($4::timestamptz IS NULL OR d.created_at >= $4::timestamptz)
+  AND ($5::timestamptz IS NULL OR d.created_at < $5::timestamptz)
+  AND ($6::bytea IS NULL OR d.recipient_hmac = $6::bytea)
+ORDER BY d.created_at DESC, d.id
 LIMIT $8 OFFSET $7
 `
 
 type ListEmailDeliveriesParams struct {
-	TenantID      pgtype.Text        `json:"tenant_id"`
+	TenantID      string             `json:"tenant_id"`
 	Status        pgtype.Text        `json:"status"`
 	Kind          pgtype.Text        `json:"kind"`
 	SentFrom      pgtype.Timestamptz `json:"sent_from"`
@@ -100,8 +108,27 @@ type ListEmailDeliveriesParams struct {
 	RowLimit      int32              `json:"row_limit"`
 }
 
+type ListEmailDeliveriesRow struct {
+	ID              uuid.UUID          `json:"id"`
+	CreatedAt       time.Time          `json:"created_at"`
+	TenantID        pgtype.Text        `json:"tenant_id"`
+	Kind            string             `json:"kind"`
+	OriginType      pgtype.Text        `json:"origin_type"`
+	OriginID        pgtype.Text        `json:"origin_id"`
+	Account         string             `json:"account"`
+	RecipientHmac   []byte             `json:"recipient_hmac"`
+	RecipientMasked string             `json:"recipient_masked"`
+	RecipientRole   string             `json:"recipient_role"`
+	Status          string             `json:"status"`
+	SmtpCode        pgtype.Int4        `json:"smtp_code"`
+	ErrorClass      pgtype.Text        `json:"error_class"`
+	MessageID       pgtype.Text        `json:"message_id"`
+	SuppressedSince pgtype.Timestamptz `json:"suppressed_since"`
+	AddressBounced  bool               `json:"address_bounced"`
+}
+
 // One tenant's rows, newest first. A NULL filter matches everything.
-func (q *Queries) ListEmailDeliveries(ctx context.Context, arg ListEmailDeliveriesParams) ([]CoreEmailDelivery, error) {
+func (q *Queries) ListEmailDeliveries(ctx context.Context, arg ListEmailDeliveriesParams) ([]ListEmailDeliveriesRow, error) {
 	rows, err := q.db.Query(ctx, listEmailDeliveries,
 		arg.TenantID,
 		arg.Status,
@@ -116,9 +143,9 @@ func (q *Queries) ListEmailDeliveries(ctx context.Context, arg ListEmailDeliveri
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CoreEmailDelivery{}
+	items := []ListEmailDeliveriesRow{}
 	for rows.Next() {
-		var i CoreEmailDelivery
+		var i ListEmailDeliveriesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.CreatedAt,
@@ -134,6 +161,8 @@ func (q *Queries) ListEmailDeliveries(ctx context.Context, arg ListEmailDeliveri
 			&i.SmtpCode,
 			&i.ErrorClass,
 			&i.MessageID,
+			&i.SuppressedSince,
+			&i.AddressBounced,
 		); err != nil {
 			return nil, err
 		}
@@ -146,7 +175,7 @@ func (q *Queries) ListEmailDeliveries(ctx context.Context, arg ListEmailDeliveri
 }
 
 const listEmailDeliveriesForRecipient = `-- name: ListEmailDeliveriesForRecipient :many
-SELECT id, created_at, tenant_id, kind, origin_type, origin_id, account, recipient_hmac, recipient_masked, recipient_role, status, smtp_code, error_class, message_id FROM core_email_deliveries
+SELECT id, created_at, tenant_id, kind, origin_type, origin_id, account, recipient_hmac, recipient_masked, recipient_role, status, smtp_code, error_class, message_id, suppressed_since FROM core_email_deliveries
 WHERE tenant_id IS NOT DISTINCT FROM $1::text
   AND recipient_hmac = $2
 ORDER BY created_at DESC
@@ -182,6 +211,7 @@ func (q *Queries) ListEmailDeliveriesForRecipient(ctx context.Context, arg ListE
 			&i.SmtpCode,
 			&i.ErrorClass,
 			&i.MessageID,
+			&i.SuppressedSince,
 		); err != nil {
 			return nil, err
 		}

@@ -1,0 +1,19 @@
+post:
+  description: >
+    The address this email was for bounced, and may be written to again. Another
+    hard bounce stops it again. A spam report cannot be lifted: 409.
+  operationId: writeAgainToEmailAddress
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    "204":
+      description: the next email leaves
+    "404":
+      description: no such email in this organization
+    "409":
+      description: the address did not bounce

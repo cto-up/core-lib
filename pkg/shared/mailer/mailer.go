@@ -352,7 +352,7 @@ func (a Account) Client() (*mail.Client, error) {
 // Compose separately only when the message itself is under test.
 //
 // Recipients that must not be written to now are left out; when nobody is left,
-// the error says why (see ErrSenderStopped).
+// the error says why: ErrSenderStopped or a *SuppressedError.
 func Send(ctx context.Context, a Account, m Message) error {
 	m, withheld := withhold(ctx, a, m)
 	if withheld != nil && len(m.To) == 0 {

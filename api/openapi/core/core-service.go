@@ -826,6 +826,9 @@ type ServerInterface interface {
 	// (GET /admin-api/v1/email-deliveries)
 	ListEmailDeliveries(c *gin.Context, params ListEmailDeliveriesParams)
 
+	// (POST /admin-api/v1/email-deliveries/{id}/write-again)
+	WriteAgainToEmailAddress(c *gin.Context, id openapi_types.UUID)
+
 	// (GET /admin-api/v1/pending-deletions)
 	ListPendingDeletions(c *gin.Context, params ListPendingDeletionsParams)
 
@@ -1782,6 +1785,30 @@ func (siw *ServerInterfaceWrapper) ListEmailDeliveries(c *gin.Context) {
 	}
 
 	siw.Handler.ListEmailDeliveries(c, params)
+}
+
+// WriteAgainToEmailAddress operation middleware
+func (siw *ServerInterfaceWrapper) WriteAgainToEmailAddress(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.WriteAgainToEmailAddress(c, id)
 }
 
 // ListPendingDeletions operation middleware
@@ -4829,6 +4856,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/admin-api/v1/client-applications/:id/tokens/:tokenId/revoke", wrapper.RevokeAPIToken)
 	router.DELETE(options.BaseURL+"/admin-api/v1/email-deliveries", wrapper.EraseEmailDeliveries)
 	router.GET(options.BaseURL+"/admin-api/v1/email-deliveries", wrapper.ListEmailDeliveries)
+	router.POST(options.BaseURL+"/admin-api/v1/email-deliveries/:id/write-again", wrapper.WriteAgainToEmailAddress)
 	router.GET(options.BaseURL+"/admin-api/v1/pending-deletions", wrapper.ListPendingDeletions)
 	router.GET(options.BaseURL+"/admin-api/v1/personal-data-access", wrapper.ListPersonalDataAccess)
 	router.POST(options.BaseURL+"/admin-api/v1/users/:userid/deletion", wrapper.ScheduleMemberAccountDeletion)

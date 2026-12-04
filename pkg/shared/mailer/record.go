@@ -108,6 +108,8 @@ type outcome struct {
 	status     string
 	smtpCode   int
 	errorClass string
+	// since is when the address was suppressed.
+	since time.Time
 }
 
 // classify reads what Send's error says about the relay's answer.
@@ -191,6 +193,7 @@ func recordOutcome(ctx context.Context, a Account, m Message, to []recipient, me
 				SmtpCode:        pgtype.Int4{Int32: int32(o.smtpCode), Valid: o.smtpCode > 0},
 				ErrorClass:      pgtype.Text{String: o.errorClass, Valid: o.errorClass != ""},
 				MessageID:       pgtype.Text{String: messageID, Valid: messageID != "" && o.status == StatusAccepted},
+				SuppressedSince: pgtype.Timestamptz{Time: o.since, Valid: !o.since.IsZero()},
 			})
 		}
 		if err != nil {

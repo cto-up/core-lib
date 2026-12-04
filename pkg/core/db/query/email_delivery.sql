@@ -2,11 +2,11 @@
 INSERT INTO core_email_deliveries (
     tenant_id, kind, origin_type, origin_id, account,
     recipient_hmac, recipient_masked, recipient_role,
-    status, smtp_code, error_class, message_id
+    status, smtp_code, error_class, message_id, suppressed_since
 ) VALUES (
     sqlc.narg(tenant_id), @kind, sqlc.narg(origin_type), sqlc.narg(origin_id), @account,
     @recipient_hmac, @recipient_masked, @recipient_role,
-    @status, sqlc.narg(smtp_code), sqlc.narg(error_class), sqlc.narg(message_id)
+    @status, sqlc.narg(smtp_code), sqlc.narg(error_class), sqlc.narg(message_id), sqlc.narg(suppressed_since)
 );
 
 -- name: PurgeEmailDeliveriesBefore :execrows
@@ -15,14 +15,19 @@ WHERE created_at < @cutoff;
 
 -- name: ListEmailDeliveries :many
 -- One tenant's rows, newest first. A NULL filter matches everything.
-SELECT * FROM core_email_deliveries
-WHERE tenant_id = @tenant_id
-  AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
-  AND (sqlc.narg(kind)::text IS NULL OR kind = sqlc.narg(kind)::text)
-  AND (sqlc.narg(sent_from)::timestamptz IS NULL OR created_at >= sqlc.narg(sent_from)::timestamptz)
-  AND (sqlc.narg(sent_to)::timestamptz IS NULL OR created_at < sqlc.narg(sent_to)::timestamptz)
-  AND (sqlc.narg(recipient_hmac)::bytea IS NULL OR recipient_hmac = sqlc.narg(recipient_hmac)::bytea)
-ORDER BY created_at DESC, id
+SELECT d.*, EXISTS (
+    SELECT 1 FROM core_email_suppressions s
+    WHERE s.tenant_id = d.tenant_id
+      AND s.recipient_hmac = d.recipient_hmac AND s.reason = 'bounced'
+) AS address_bounced
+FROM core_email_deliveries d
+WHERE d.tenant_id = @tenant_id::text
+  AND (sqlc.narg(status)::text IS NULL OR d.status = sqlc.narg(status)::text)
+  AND (sqlc.narg(kind)::text IS NULL OR d.kind = sqlc.narg(kind)::text)
+  AND (sqlc.narg(sent_from)::timestamptz IS NULL OR d.created_at >= sqlc.narg(sent_from)::timestamptz)
+  AND (sqlc.narg(sent_to)::timestamptz IS NULL OR d.created_at < sqlc.narg(sent_to)::timestamptz)
+  AND (sqlc.narg(recipient_hmac)::bytea IS NULL OR d.recipient_hmac = sqlc.narg(recipient_hmac)::bytea)
+ORDER BY d.created_at DESC, d.id
 LIMIT @row_limit OFFSET @row_offset;
 
 -- name: SummarizeEmailDeliveries :many

@@ -128,11 +128,11 @@ func (s *MailSenderService) Apply(ctx context.Context, e MailEvent) error {
 		if !bytes.Equal(mac, r.RecipientHmac) {
 			continue
 		}
-		n, err := s.store.MarkEmailDelivery(ctx, repository.MarkEmailDeliveryParams{ID: r.ID, Status: e.Status})
+		changed, err := s.mark(ctx, r, e)
 		if err != nil {
 			return fmt.Errorf("mail event: %w", err)
 		}
-		if n == 0 {
+		if !changed {
 			continue
 		}
 		if e.Status == mailer.StatusBounced {
@@ -146,6 +146,32 @@ func (s *MailSenderService) Apply(ctx context.Context, e MailEvent) error {
 		return s.evaluate(ctx)
 	}
 	return nil
+}
+
+// mark records the event and stops writing to the address, in one step: the
+// same event again must not undo an administrator's "Write again".
+func (s *MailSenderService) mark(ctx context.Context, r repository.ListEmailDeliveriesByMessageRow, e MailEvent) (bool, error) {
+	tx, err := s.store.ConnPool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.store.Queries.WithTx(tx)
+	n, err := q.MarkEmailDelivery(ctx, repository.MarkEmailDeliveryParams{ID: r.ID, Status: e.Status})
+	if err != nil || n == 0 {
+		return false, err
+	}
+	address := repository.SuppressEmailAddressParams{TenantID: r.TenantID.String, RecipientHmac: r.RecipientHmac, Reason: e.Status}
+	if e.Status == mailer.StatusComplained {
+		address.TenantID = ""
+		if address.RecipientHmac, err = mailer.RecipientHMAC("", e.Address); err != nil {
+			return false, err
+		}
+	}
+	if err := q.SuppressEmailAddress(ctx, address); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 type verdict struct {

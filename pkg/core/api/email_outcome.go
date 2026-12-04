@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"time"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
@@ -16,9 +17,15 @@ type emailOutcome struct {
 	EmailError string `json:"email_error,omitempty"`
 	// EmailCode names the causes a page has words for.
 	EmailCode string `json:"email_code,omitempty"`
+	// EmailSince is when the address bounced or its owner complained.
+	EmailSince *time.Time `json:"email_since,omitempty"`
 }
 
 func emailOutcomeOf(err error) emailOutcome {
+	var suppressed *mailer.SuppressedError
+	if errors.As(err, &suppressed) {
+		return emailOutcome{EmailError: err.Error(), EmailCode: "address_" + suppressed.Reason, EmailSince: &suppressed.Since}
+	}
 	if errors.Is(err, mailer.ErrSenderStopped) {
 		return emailOutcome{EmailError: err.Error(), EmailCode: "sender_stopped"}
 	}

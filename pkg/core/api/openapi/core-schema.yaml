@@ -839,7 +839,18 @@ components:
         errorClass:
           type: string
           nullable: true
-          description: compose | dial | tls | auth | timeout | connection | sender_rejected | recipient_rejected | message_rejected
+          description: >
+            compose | dial | tls | auth | timeout | connection | account_unavailable |
+            sender_rejected | recipient_rejected | message_rejected; for a suppressed
+            email: bounced | complained | sender_stopped
+        suppressedSince:
+          type: string
+          format: date-time
+          nullable: true
+          description: when the address bounced, or its owner reported spam
+        addressBounced:
+          type: boolean
+          description: the address bounced and is not written to; "write again" lifts it
         messageId:
           type: string
           nullable: true

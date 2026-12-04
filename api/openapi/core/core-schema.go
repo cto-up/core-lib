@@ -390,10 +390,13 @@ type Config struct {
 // EmailDelivery defines model for EmailDelivery.
 type EmailDelivery struct {
 	// Account "system" for the platform relay, else the mail connection id
-	Account   string    `json:"account"`
-	CreatedAt time.Time `json:"createdAt"`
+	Account string `json:"account"`
 
-	// ErrorClass compose | dial | tls | auth | timeout | connection | sender_rejected | recipient_rejected | message_rejected
+	// AddressBounced the address bounced and is not written to; "write again" lifts it
+	AddressBounced *bool     `json:"addressBounced,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+
+	// ErrorClass compose | dial | tls | auth | timeout | connection | account_unavailable | sender_rejected | recipient_rejected | message_rejected; for a suppressed email: bounced | complained | sender_stopped
 	ErrorClass *string            `json:"errorClass"`
 	Id         openapi_types.UUID `json:"id"`
 
@@ -412,6 +415,9 @@ type EmailDelivery struct {
 
 	// Status accepted = the relay took it (not "delivered"); rejected = the relay refused it; failed = it never reached a relay; bounced = the address does not exist; complained = reported as spam; suppressed = not sent on purpose, errorClass says why
 	Status EmailDeliveryStatus `json:"status"`
+
+	// SuppressedSince when the address bounced, or its owner reported spam
+	SuppressedSince *time.Time `json:"suppressedSince"`
 }
 
 // EmailDeliveryRecipientRole defines model for EmailDelivery.RecipientRole.

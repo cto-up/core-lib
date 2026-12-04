@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ import (
 	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -58,7 +61,7 @@ func (h *EmailDeliveryHandler) ListEmailDeliveries(c *gin.Context, params core.L
 	}
 	limit, offset := adminPage(params.Page, params.PageSize)
 	rows, err := h.store.ListEmailDeliveries(c, repository.ListEmailDeliveriesParams{
-		TenantID:      pgtype.Text{String: tenantID, Valid: true},
+		TenantID:      tenantID,
 		Status:        status,
 		Kind:          util.ToNullableText(params.Kind),
 		SentFrom:      util.ToNullableTimestamptz(params.From),
@@ -87,6 +90,10 @@ func (h *EmailDeliveryHandler) ListEmailDeliveries(c *gin.Context, params core.L
 			OriginId:        textPtr(r.OriginID),
 			ErrorClass:      textPtr(r.ErrorClass),
 			MessageId:       textPtr(r.MessageID),
+			AddressBounced:  &r.AddressBounced,
+		}
+		if r.SuppressedSince.Valid {
+			out[i].SuppressedSince = &r.SuppressedSince.Time
 		}
 		if r.SmtpCode.Valid {
 			code := r.SmtpCode.Int32
@@ -116,6 +123,31 @@ func (h *EmailDeliveryHandler) EraseEmailDeliveries(c *gin.Context, params core.
 		return
 	}
 	logger.Info().Str("tenant_id", tenantID).Int64("rows", n).Msg("email deliveries erased for one address")
+	c.Status(http.StatusNoContent)
+}
+
+// WriteAgainToEmailAddress implements core.ServerInterface.
+func (h *EmailDeliveryHandler) WriteAgainToEmailAddress(c *gin.Context, id uuid.UUID) {
+	logger := util.GetLoggerFromCtx(c.Request.Context())
+	tenantID := c.GetString(auth.AUTH_TENANT_ID_KEY)
+	row, err := h.store.GetEmailDelivery(c, repository.GetEmailDeliveryParams{ID: id, TenantID: tenantID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("no such email"))
+		return
+	}
+	var n int64
+	if err == nil {
+		n, err = h.store.AllowEmailAddress(c, repository.AllowEmailAddressParams{TenantID: tenantID, RecipientHmac: row.RecipientHmac})
+	}
+	if err != nil {
+		logger.Err(err).Msg("Failed to allow an address again")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if n == 0 {
+		c.JSON(http.StatusConflict, helpers.ErrorStringResponse("this address did not bounce"))
+		return
+	}
 	c.Status(http.StatusNoContent)
 }
 
