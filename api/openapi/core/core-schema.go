@@ -716,6 +716,9 @@ type NewUser struct {
 
 // OrganizationEmail defines model for OrganizationEmail.
 type OrganizationEmail struct {
+	// AccountEmails Members' account emails (password reset, sign-in link…) leave by the organization's server too, for people in this organization only and not its administrators (office#523).
+	AccountEmails bool `json:"accountEmails"`
+
 	// Connections Email accounts the organization already has.
 	Connections []OrganizationEmailConnection `json:"connections"`
 	Current     *OrganizationEmailSender      `json:"current,omitempty"`
@@ -731,6 +734,9 @@ type OrganizationEmail struct {
 	Pending      *OrganizationEmailPending `json:"pending,omitempty"`
 	PlatformFrom string                    `json:"platformFrom"`
 	ReplyTo      *string                   `json:"replyTo,omitempty"`
+
+	// Required The platform requires each organization's own server (office#522).
+	Required bool `json:"required"`
 
 	// SentToday Since midnight UTC, by the organization's own account.
 	SentToday int `json:"sentToday"`
@@ -820,7 +826,8 @@ type OrganizationEmailSender struct {
 
 // OrganizationEmailUpdate defines model for OrganizationEmailUpdate.
 type OrganizationEmailUpdate struct {
-	ConnectionId *string `json:"connectionId,omitempty"`
+	AccountEmails *bool   `json:"accountEmails,omitempty"`
+	ConnectionId  *string `json:"connectionId,omitempty"`
 
 	// DailyMax 0 removes the limit.
 	DailyMax *int `json:"dailyMax,omitempty"`

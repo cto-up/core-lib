@@ -237,3 +237,106 @@ func setRequired(t *testing.T, ctx context.Context, store *db.Store, value strin
 		t.Fatal(err)
 	}
 }
+
+// An email about a login follows its recipient, not its kind (office#523).
+func TestAnEmailAboutALoginFollowsItsRecipient(t *testing.T) {
+	ctx := context.Background()
+	store := testutils.NewTestStore(t)
+	require.NoError(t, mailer.SetDeliveryLog(store, make([]byte, 32)))
+	platform := mailtest.New(t, "noreply@platform.test", false)
+	platform.AsPlatform(t)
+	acme := mailtest.New(t, "team@acme.test", false)
+	accounts := accountsFunc(func(context.Context, string, string) (mailer.Account, error) { return acme.Account, nil })
+	mailer.RegisterConnections(accounts)
+	t.Cleanup(func() { mailer.RegisterConnections(nil) })
+	for _, sql := range []string{
+		`INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
+			SELECT id, id, id, false, 'owner' FROM unnest(ARRAY['acme', 'beta']) id`,
+		`INSERT INTO core_organization_email (tenant_id, connection_id, updated_by, account_emails) VALUES ('acme', 'conn-acme', 'u', true)`,
+		`INSERT INTO core_users (id, email, profile, roles) VALUES
+			('ana', 'Ana.Perso@gmail.test', '{}', '{}'), ('bob', 'bob@acme.test', '{}', '{}'),
+			('carla', 'carla@acme.test', '{}', '{}'), ('dan', 'dan@acme.test', '{}', '{}'),
+			('root', 'root@acme.test', '{}', '{SUPER_ADMIN}')`,
+		`INSERT INTO core_user_tenant_memberships (user_id, tenant_id, roles, status, joined_at) VALUES
+			('ana', 'acme', '{USER}', 'active', now()), ('bob', 'acme', '{USER}', 'active', now()), ('bob', 'beta', '{USER}', 'active', now()),
+			('carla', 'acme', '{CUSTOMER_ADMIN}', 'active', now()), ('dan', 'acme', '{USER}', 'active', now()),
+			('dan', 'beta', '{USER}', 'inactive', now()), ('root', 'acme', '{USER}', 'active', now())`,
+	} {
+		_, err := store.ConnPool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	send := func(kind string, to ...string) error {
+		return mailer.SendSystem(ctx, mailer.Message{Kind: kind, TenantID: "acme", To: to, Subject: "s", Body: "b"})
+	}
+	byServer := func(t *testing.T, kind string, own bool, to ...string) {
+		t.Helper()
+		ours, theirs := len(platform.Messages()), len(acme.Messages())
+		require.NoError(t, send(kind, to...))
+		if own {
+			require.Len(t, acme.Messages(), theirs+1, "expected the organization's server")
+			require.Len(t, platform.Messages(), ours)
+		} else {
+			require.Len(t, platform.Messages(), ours+1, "expected the platform")
+			require.Len(t, acme.Messages(), theirs)
+		}
+	}
+
+	for _, kind := range []string{"core.password_reset", "core.password_set", "core.magic_link", "core.email_verification",
+		"core.inactive_warning", "core.admin_closure", "core.added_next_year"} {
+		t.Run("a member of acme only: "+kind, func(t *testing.T) { byServer(t, kind, true, "ana.perso@gmail.test") })
+	}
+	t.Run("a person who left her other organization counts as in one", func(t *testing.T) {
+		byServer(t, "core.password_reset", true, "dan@acme.test")
+	})
+	for name, to := range map[string]string{
+		"a person in two organizations": "bob@acme.test", "an administrator": "carla@acme.test",
+		"a platform administrator": "root@acme.test", "not a member": "eve@acme.test",
+	} {
+		t.Run(name+" gets the platform", func(t *testing.T) { byServer(t, "core.password_reset", false, to) })
+	}
+	t.Run("one recipient who does not qualify sends all by the platform", func(t *testing.T) {
+		byServer(t, "core.password_reset", false, "ana.perso@gmail.test", "bob@acme.test")
+	})
+	t.Run("a sign-up attempt always goes by the platform", func(t *testing.T) {
+		byServer(t, "core.signup_attempt", false, "ana.perso@gmail.test")
+	})
+	t.Run("a reset the platform sends names the organization it was asked from", func(t *testing.T) {
+		byServer(t, "core.password_reset", false, "bob@acme.test")
+		require.Contains(t, platform.Messages()[len(platform.Messages())-1].Data, "Subject: s (acme)")
+		byServer(t, "core.password_reset", true, "ana.perso@gmail.test")
+		require.Contains(t, acme.Messages()[len(acme.Messages())-1].Data, "Subject: s\r\n")
+	})
+	t.Run("an organization that did not opt in", func(t *testing.T) {
+		_, err := store.ConnPool.Exec(ctx, `UPDATE core_organization_email SET account_emails = false`)
+		require.NoError(t, err)
+		byServer(t, "core.password_reset", false, "ana.perso@gmail.test")
+		t.Run("unless the platform requires its server", func(t *testing.T) {
+			setRequired(t, ctx, store, "true")
+			defer setRequired(t, ctx, store, "false")
+			byServer(t, "core.password_reset", true, "ana.perso@gmail.test")
+		})
+		_, err = store.ConnPool.Exec(ctx, `UPDATE core_organization_email SET account_emails = true`)
+		require.NoError(t, err)
+	})
+	t.Run("a failing server does not send a reset by the platform", func(t *testing.T) {
+		mailer.RegisterConnections(accountsFunc(func(context.Context, string, string) (mailer.Account, error) {
+			a := acme.Account
+			a.Password = "old"
+			return a, nil
+		}))
+		defer mailer.RegisterConnections(accounts)
+		acme.Account.Password = "changed"
+		defer func() { acme.Account.Password = "" }()
+		ours := len(platform.Messages())
+		require.Error(t, send("core.password_reset", "ana.perso@gmail.test"))
+		for _, m := range platform.Messages()[ours:] {
+			require.NotContains(t, m.To, "ana.perso@gmail.test")
+		}
+		_, err := store.ConnPool.Exec(ctx, `DELETE FROM core_email_deliveries WHERE kind <> 'core.password_reset'`)
+		require.NoError(t, err)
+		account, status, class := lastDelivery(t, store)
+		require.Equal(t, "conn-acme", account)
+		require.Equal(t, mailer.StatusFailed, status)
+		require.Equal(t, "auth", class)
+	})
+}

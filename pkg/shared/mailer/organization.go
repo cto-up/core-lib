@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -113,6 +114,7 @@ func SendSystem(ctx context.Context, m Message) error {
 		if m.PlatformFrom != "" {
 			a.From = m.PlatformFrom
 		}
+		m.Subject = namingTheOrganization(ctx, m)
 		return Send(ctx, a, m)
 	}
 	err = Send(ctx, a, m)
@@ -120,6 +122,22 @@ func SendSystem(ctx context.Context, m Message) error {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrOrganizationAccount, err)
+}
+
+// namingTheOrganization is the subject of an email about a login that the
+// platform sends for an organization, with that organization's name, so that a
+// member whose organization's other emails come from its own address knows
+// whom this one is for (office#523).
+func namingTheOrganization(ctx context.Context, m Message) string {
+	log := installed.Load()
+	if log == nil || m.TenantID == "" || !aboutALogin(m.Kind) || m.Kind == signupAttempt {
+		return m.Subject
+	}
+	t, err := log.store.GetTenantByTenantID(ctx, m.TenantID)
+	if err != nil || t.Name == "" || strings.Contains(m.Subject, t.Name) {
+		return m.Subject
+	}
+	return m.Subject + " (" + t.Name + ")"
 }
 
 // SystemSender is whom SendSystem sends an organization's email of that kind
@@ -138,15 +156,15 @@ func CanSendSystem(ctx context.Context, tenantID, kind string) bool {
 
 func systemSender(ctx context.Context, m Message) (Account, string, error) {
 	accounts, log := RegisteredConnections(), installed.Load()
-	if accounts == nil || log == nil || m.TenantID == "" || !usesOrganizationAccount(m.Kind) {
+	if accounts == nil || log == nil || m.TenantID == "" || m.Kind == signupAttempt {
 		return SystemAccount(), "", nil
 	}
 	chosen, err := log.store.GetOrganizationEmail(ctx, m.TenantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return withoutServer(ctx, m, "")
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, "", fmt.Errorf("%w: %w", ErrAccountUnavailable, err)
+	}
+	if aboutALogin(m.Kind) && !(chosen.ConnectionID.Valid && log.forItsMembersOnly(ctx, chosen, m.To)) {
+		return SystemAccount(), "", nil
 	}
 	if !chosen.ConnectionID.Valid {
 		return withoutServer(ctx, m, chosen.ReplyTo.String)
@@ -158,6 +176,29 @@ func systemSender(ctx context.Context, m Message) (Account, string, error) {
 		return a, "", fmt.Errorf("%w: %w", ErrAccountUnavailable, err)
 	}
 	return a, chosen.ReplyTo.String, nil
+}
+
+// forItsMembersOnly is an email about a login that may leave by the
+// organization's server: it opted in, or the platform requires it, and every
+// recipient belongs to this organization and no other, none of them one of its
+// administrators (office#523). One login can belong to several organizations,
+// and an email about it sent by one organization's server would open the
+// others to whoever runs it; an administrator's goes by the platform, so a
+// broken server never locks out who repairs it.
+func (l *deliveryLog) forItsMembersOnly(ctx context.Context, chosen repository.CoreOrganizationEmail, to []string) bool {
+	if len(to) == 0 || !(chosen.AccountEmails || OrganizationServerRequired(ctx)) {
+		return false
+	}
+	emails := make([]string, 0, len(to))
+	for _, t := range to {
+		if e := strings.ToLower(strings.TrimSpace(t)); !slices.Contains(emails, e) {
+			emails = append(emails, e)
+		}
+	}
+	n, err := l.store.CountSoleOrganizationMembers(ctx, repository.CountSoleOrganizationMembersParams{
+		TenantID: chosen.TenantID, Emails: emails,
+	})
+	return err == nil && int(n) == len(emails)
 }
 
 // withoutServer is the sender of an organization that has no server of its
@@ -175,10 +216,13 @@ func admits(kind string) bool {
 	return kind == "core.tenant_invitation" || kind == "core.membership_added"
 }
 
-// usesOrganizationAccount keeps the emails that give access to an account on
-// the platform's sender: whoever runs the organization's server could read
-// their link, and a broken server would lock out the people who can repair it.
-// An allowlist for core.*, so that a new kind is safe until somebody decides.
-func usesOrganizationAccount(kind string) bool {
-	return admits(kind) || !strings.HasPrefix(kind, "core.")
+// signupAttempt answers whoever typed an address on a sign-up form, who may
+// not be a member: it always leaves by the platform.
+const signupAttempt = "core.signup_attempt"
+
+// aboutALogin is a core email other than one that lets somebody in: a reset, a
+// sign-in link, an address to confirm, an account's warning or closure. The
+// rule looks at its recipient, so a core kind added later follows it.
+func aboutALogin(kind string) bool {
+	return strings.HasPrefix(kind, "core.") && !admits(kind)
 }

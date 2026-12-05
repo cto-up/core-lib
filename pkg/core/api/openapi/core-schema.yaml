@@ -779,10 +779,19 @@ components:
               format: date-time
     OrganizationEmail:
       type: object
-      required: [platformFrom, connections, sentToday]
+      required: [platformFrom, connections, sentToday, accountEmails, required]
       properties:
         platformFrom:
           type: string
+        accountEmails:
+          description: >
+            Members' account emails (password reset, sign-in link…) leave by the
+            organization's server too, for people in this organization only and
+            not its administrators (office#523).
+          type: boolean
+        required:
+          description: The platform requires each organization's own server (office#522).
+          type: boolean
         current:
           $ref: "#/components/schemas/OrganizationEmailSender"
         pending:
@@ -873,6 +882,8 @@ components:
         dailyMax:
           description: 0 removes the limit.
           type: integer
+        accountEmails:
+          type: boolean
     OrganizationEmailRefusal:
       type: object
       required: [error, code]

@@ -17,8 +17,8 @@ import (
 )
 
 type sentWarning struct {
-	userID   string
-	closesOn time.Time
+	userID, tenantID string
+	closesOn         time.Time
 }
 
 func TestProcessInactiveAccounts_Integration(t *testing.T) {
@@ -27,8 +27,8 @@ func TestProcessInactiveAccounts_Integration(t *testing.T) {
 
 	var sent []sentWarning
 	svc := NewMembershipLifecycleService(store, nil)
-	svc.warnInactive = func(_ context.Context, u repository.CoreUser, _ int, closesOn time.Time) error {
-		sent = append(sent, sentWarning{u.ID, closesOn})
+	svc.warnInactive = func(_ context.Context, u repository.CoreUser, tenantID string, _ int, closesOn time.Time) error {
+		sent = append(sent, sentWarning{u.ID, tenantID, closesOn})
 		return nil
 	}
 	reset := func() {
@@ -63,6 +63,20 @@ func TestProcessInactiveAccounts_Integration(t *testing.T) {
 		require.True(t, got.DeletionScheduledAt.Valid)
 		assert.Equal(t, InactivityDeletionReason, got.DeletionReason.String)
 		assert.Len(t, sent, 1, "no second warning")
+	})
+
+	t.Run("the warning carries the organization of a person in one only (office#523)", func(t *testing.T) {
+		reset()
+		u := newUser(t, store, nil)
+		setLastSeen(t, store, u, lastSeen)
+		_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
+			VALUES ('acme', 'acme', 'acme', false, 'owner') ON CONFLICT DO NOTHING`)
+		require.NoError(t, err)
+		_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_user_tenant_memberships (user_id, tenant_id, roles, status, joined_at) VALUES ($1, 'acme', '{USER}', 'active', now())`, u)
+		require.NoError(t, err)
+		require.NoError(t, svc.ProcessInactiveAccounts(ctx, warnDay))
+		require.Len(t, sent, 1)
+		assert.Equal(t, "acme", sent[0].tenantID)
 	})
 
 	t.Run("a sign-in clears the warning and nothing is scheduled", func(t *testing.T) {
@@ -153,7 +167,9 @@ func TestProcessInactiveAccounts_Integration(t *testing.T) {
 	t.Run("a warning that cannot be sent is withdrawn", func(t *testing.T) {
 		reset()
 		failing := NewMembershipLifecycleService(store, nil)
-		failing.warnInactive = func(context.Context, repository.CoreUser, int, time.Time) error { return errors.New("smtp down") }
+		failing.warnInactive = func(context.Context, repository.CoreUser, string, int, time.Time) error {
+			return errors.New("smtp down")
+		}
 		u := newUser(t, store, nil)
 		setLastSeen(t, store, u, lastSeen)
 

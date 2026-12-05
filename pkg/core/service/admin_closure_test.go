@@ -22,13 +22,14 @@ func TestScheduleDeletionByAdmin_Integration(t *testing.T) {
 
 	type notice struct {
 		userID    string
+		tenantID  string
 		closure   AdminClosure
 		deletesOn time.Time
 	}
 	var sent []notice
 	svc := NewMembershipLifecycleService(store, nil)
-	svc.notifyAdminClosure = func(_ context.Context, u repository.CoreUser, c AdminClosure, deletesOn time.Time) error {
-		sent = append(sent, notice{u.ID, c, deletesOn})
+	svc.notifyAdminClosure = func(_ context.Context, u repository.CoreUser, tenantID string, c AdminClosure, deletesOn time.Time) error {
+		sent = append(sent, notice{u.ID, tenantID, c, deletesOn})
 		return nil
 	}
 
@@ -53,6 +54,24 @@ func TestScheduleDeletionByAdmin_Integration(t *testing.T) {
 		assert.False(t, getUser(t, store, u).DeletionScheduledAt.Valid)
 	})
 
+	t.Run("the notice carries the organization of a person in one only (office#523)", func(t *testing.T) {
+		one, two := newUser(t, store, nil), newUser(t, store, nil)
+		_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
+			SELECT id, id, id, false, 'owner' FROM unnest(ARRAY['acme', 'beta']) id ON CONFLICT DO NOTHING`)
+		require.NoError(t, err)
+		_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_user_tenant_memberships (user_id, tenant_id, roles, status, joined_at) VALUES
+			($1, 'acme', '{USER}', 'active', now()), ($2, 'acme', '{USER}', 'active', now()), ($2, 'beta', '{USER}', 'active', now())`, one, two)
+		require.NoError(t, err)
+		sent = nil
+		for _, u := range []string{one, two} {
+			_, err := svc.ScheduleDeletionByAdmin(ctx, u, AdminClosure{})
+			require.NoError(t, err)
+		}
+		require.Len(t, sent, 2)
+		assert.Equal(t, "acme", sent[0].tenantID)
+		assert.Equal(t, "", sent[1].tenantID)
+	})
+
 	t.Run("without a reason the reason is the plain admin one", func(t *testing.T) {
 		u := newUser(t, store, nil)
 		_, err := svc.ScheduleDeletionByAdmin(ctx, u, AdminClosure{})
@@ -72,7 +91,7 @@ func TestScheduleDeletionByAdmin_Integration(t *testing.T) {
 
 	t.Run("a failed email does not undo the closure", func(t *testing.T) {
 		failing := NewMembershipLifecycleService(store, nil)
-		failing.notifyAdminClosure = func(context.Context, repository.CoreUser, AdminClosure, time.Time) error {
+		failing.notifyAdminClosure = func(context.Context, repository.CoreUser, string, AdminClosure, time.Time) error {
 			return errors.New("smtp down")
 		}
 		u := newUser(t, store, nil)

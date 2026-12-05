@@ -12,7 +12,8 @@ UPDATE core_organization_email SET
     connection_id = @connection_id, pending_id = @pending_id, pending_code_hmac = @pending_code_hmac,
     pending_expires_at = @pending_expires_at, pending_attempts = @pending_attempts, owned_ids = @owned_ids,
     reply_to = @reply_to, confirmed_at = @confirmed_at, tests_since = @tests_since, tests_sent = @tests_sent,
-    daily_max = @daily_max, sent_on = @sent_on, sent_today = @sent_today, updated_by = @updated_by
+    daily_max = @daily_max, sent_on = @sent_on, sent_today = @sent_today, account_emails = @account_emails,
+    updated_by = @updated_by
 WHERE tenant_id = @tenant_id;
 
 -- name: ForgetOwnedConnection :exec
@@ -66,3 +67,20 @@ WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text AND sent_o
 SELECT count(*) FROM core_email_deliveries
 WHERE tenant_id = @tenant_id::text AND account = @account AND created_at >= @since
   AND status IN ('accepted', 'bounced', 'complained');
+
+-- name: CountSoleOrganizationMembers :one
+-- How many of these addresses are of people in this organization and no other,
+-- none of them one of its administrators (office#523).
+SELECT COUNT(DISTINCT u.id)::int FROM core_users u
+JOIN core_user_tenant_memberships m ON m.user_id = u.id AND m.tenant_id = @tenant_id AND m.status = 'active'
+WHERE lower(u.email::text) = ANY(@emails::text[])
+  AND NOT (m.roles::text[] && ARRAY['CUSTOMER_ADMIN', 'ADMIN', 'SUPER_ADMIN']::text[])
+  AND NOT (coalesce(u.roles::text[], '{}') && ARRAY['ADMIN', 'SUPER_ADMIN']::text[])
+  AND (SELECT COUNT(DISTINCT o.tenant_id) FROM core_user_tenant_memberships o
+       WHERE o.user_id = u.id AND o.status = 'active') = 1;
+
+-- name: GetSoleOrganization :one
+-- The one organization a person belongs to; no row for none or several.
+SELECT MIN(tenant_id)::text FROM core_user_tenant_memberships
+WHERE user_id = @user_id AND status = 'active'
+HAVING COUNT(DISTINCT tenant_id) = 1;

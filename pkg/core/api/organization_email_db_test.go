@@ -260,6 +260,20 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 		require.Equal(t, "reply_to_invalid", refusal(put(`{"replyTo":"hello"}`)).Code)
 	})
 
+	t.Run("members' account emails too, and whether the platform requires the server (office#523)", func(t *testing.T) {
+		before := settings()
+		require.False(t, before.AccountEmails)
+		require.False(t, before.Required)
+		require.Equal(t, http.StatusOK, put(`{"accountEmails":true}`).Code)
+		after := settings()
+		require.True(t, after.AccountEmails)
+		require.Equal(t, before.Current, after.Current)
+		require.Equal(t, before.ReplyTo, after.ReplyTo)
+		exec(`INSERT INTO core_global_configs (name, value, user_id) VALUES ($1, 'true', 'admin')`, mailer.OrganizationServerRequiredConfig)
+		defer exec(`DELETE FROM core_global_configs WHERE name = $1`, mailer.OrganizationServerRequiredConfig)
+		require.True(t, settings().Required)
+	})
+
 	t.Run("five tests an hour, whatever happened to them", func(t *testing.T) {
 		freshHour()
 		for range 4 {
@@ -283,7 +297,7 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 		var actions, all string
 		require.NoError(t, store.ConnPool.QueryRow(ctx, `SELECT string_agg(DISTINCT action, ',' ORDER BY action), string_agg(changes::text, ' ')
 			FROM core_activity WHERE target_kind = 'organization_email'`).Scan(&actions, &all))
-		require.Equal(t, "organization_email.changed,organization_email.removed,organization_email.reply_to_changed,organization_email.tested", actions)
+		require.Equal(t, "organization_email.account_emails_changed,organization_email.changed,organization_email.removed,organization_email.reply_to_changed,organization_email.tested", actions)
 		require.NotContains(t, all, "secret")
 	})
 }

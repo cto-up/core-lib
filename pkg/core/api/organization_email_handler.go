@@ -74,8 +74,10 @@ func (h *OrganizationEmailHandler) UpdateOrganizationEmail(c *gin.Context) {
 		err = h.settings.SetReplyTo(ctx, tenantID, userID, *req.ReplyTo)
 	case req.DailyMax != nil:
 		err = h.settings.SetDailyMax(ctx, tenantID, userID, *req.DailyMax)
+	case req.AccountEmails != nil:
+		err = h.settings.SetAccountEmails(ctx, tenantID, userID, *req.AccountEmails)
 	default:
-		c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("give smtp, connectionId, replyTo or dailyMax"))
+		c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("give smtp, connectionId, replyTo, dailyMax or accountEmails"))
 		return
 	}
 	if h.failed(c, err) {
@@ -159,7 +161,7 @@ func (h *OrganizationEmailHandler) answer(c *gin.Context, tenantID string) {
 	if s.DNS != nil {
 		out.Dns = &core.OrganizationEmailDns{Domain: s.DNS.Domain, Spf: s.DNS.SPF, Dmarc: s.DNS.DMARC}
 	}
-	out.SentToday = s.SentToday
+	out.SentToday, out.AccountEmails, out.Required = s.SentToday, s.AccountEmails, s.Required
 	if s.DailyMax > 0 {
 		out.DailyMax = &s.DailyMax
 	}

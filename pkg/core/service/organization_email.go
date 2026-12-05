@@ -81,6 +81,10 @@ type OrganizationEmail struct {
 	Health *OrganizationEmailHealth
 	// DailyMax is 0 without a limit. SentToday is of the organization's own account.
 	DailyMax, SentToday int
+	// AccountEmails sends the account emails of members in this organization
+	// only by its server too (office#523). Required is the platform asking every
+	// organization to send by its own server (office#522).
+	AccountEmails, Required bool
 }
 
 // OrganizationEmailHealth is whether the organization's own account sends.
@@ -115,6 +119,7 @@ func (s *OrganizationEmailService) Get(ctx context.Context, tenantID string) (Or
 	}
 	out.ReplyTo, out.Health = row.ReplyTo.String, healthOf(row)
 	out.DailyMax = int(row.DailyMax.Int32)
+	out.AccountEmails, out.Required = row.AccountEmails, mailer.OrganizationServerRequired(ctx)
 	if mailer.SameDay(row.SentOn, mailer.Day(s.now())) {
 		out.SentToday = int(row.SentToday)
 	}
@@ -208,6 +213,19 @@ func (s *OrganizationEmailService) SetDailyMax(ctx context.Context, tenantID, us
 		changes := map[string][2]any{"dailyMax": {row.DailyMax.Int32, limit}}
 		row.DailyMax = pgtype.Int4{Int32: int32(limit), Valid: limit > 0}
 		return recordOrganizationEmail(ctx, tx, tenantID, "daily_max_changed", changes)
+	})
+}
+
+// SetAccountEmails has members' account emails leave by the organization's
+// server too, for people in this organization only (office#523).
+func (s *OrganizationEmailService) SetAccountEmails(ctx context.Context, tenantID, userID string, on bool) error {
+	return s.change(ctx, tenantID, userID, func(tx pgx.Tx, row *repository.CoreOrganizationEmail) error {
+		if row.AccountEmails == on {
+			return nil
+		}
+		changes := map[string][2]any{"accountEmails": {row.AccountEmails, on}}
+		row.AccountEmails = on
+		return recordOrganizationEmail(ctx, tx, tenantID, "account_emails_changed", changes)
 	})
 }
 
@@ -491,7 +509,7 @@ func (s *OrganizationEmailService) change(ctx context.Context, tenantID, userID 
 		TenantID: tenantID, ConnectionID: row.ConnectionID, PendingID: row.PendingID, PendingCodeHmac: row.PendingCodeHmac,
 		PendingExpiresAt: row.PendingExpiresAt, PendingAttempts: row.PendingAttempts, OwnedIds: row.OwnedIds,
 		ReplyTo: row.ReplyTo, ConfirmedAt: row.ConfirmedAt, TestsSince: row.TestsSince, TestsSent: row.TestsSent, UpdatedBy: row.UpdatedBy,
-		DailyMax: row.DailyMax, SentOn: row.SentOn, SentToday: row.SentToday,
+		DailyMax: row.DailyMax, SentOn: row.SentOn, SentToday: row.SentToday, AccountEmails: row.AccountEmails,
 	}); err != nil {
 		return fmt.Errorf("organization email: %w", err)
 	}

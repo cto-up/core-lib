@@ -99,7 +99,7 @@ func (s *MembershipLifecycleService) ProcessInactiveAccounts(ctx context.Context
 		if earliest := now.AddDate(0, InactivityWarningMonths, 0); closesOn.Before(earliest) {
 			closesOn = earliest
 		}
-		if err := s.warnInactive(ctx, u, months-InactivityWarningMonths, closesOn); err != nil {
+		if err := s.warnInactive(ctx, u, s.soleOrganization(ctx, u.ID), months-InactivityWarningMonths, closesOn); err != nil {
 			logger.Err(err).Str("user_id", u.ID).Msg("inactivity: warning not sent, will retry on the next run")
 			if err := s.store.ClearInactivityWarning(ctx, u.ID); err != nil {
 				logger.Err(err).Str("user_id", u.ID).Msg("inactivity: could not withdraw the unsent warning")
@@ -141,7 +141,15 @@ func lastActivity(u repository.CoreUser) time.Time {
 	return db.LastSeenTrackedSince
 }
 
-func sendInactivityWarning(ctx context.Context, u repository.CoreUser, monthsInactive int, closesOn time.Time) error {
+// soleOrganization is the one organization a person belongs to, so that an
+// email about their account follows its mail server (office#523); "" for none
+// or several.
+func (s *MembershipLifecycleService) soleOrganization(ctx context.Context, userID string) string {
+	tenantID, _ := s.store.GetSoleOrganization(ctx, userID)
+	return tenantID
+}
+
+func sendInactivityWarning(ctx context.Context, u repository.CoreUser, tenantID string, monthsInactive int, closesOn time.Time) error {
 	data := struct {
 		Name           string
 		MonthsInactive int
@@ -151,7 +159,7 @@ func sendInactivityWarning(ctx context.Context, u repository.CoreUser, monthsIna
 	if err != nil {
 		return err
 	}
-	return mailer.SendSystem(ctx, mailer.Message{Kind: "core.inactive_warning", To: []string{u.Email.String},
+	return mailer.SendSystem(ctx, mailer.Message{Kind: "core.inactive_warning", TenantID: tenantID, To: []string{u.Email.String},
 		Subject: "Your account will be closed for inactivity", Body: body, HTML: true})
 }
 
@@ -162,12 +170,12 @@ type adminClosureData struct {
 	KeepURL      string
 }
 
-func sendAdminClosureNotice(ctx context.Context, u repository.CoreUser, closure AdminClosure, deletesOn time.Time) error {
+func sendAdminClosureNotice(ctx context.Context, u repository.CoreUser, tenantID string, closure AdminClosure, deletesOn time.Time) error {
 	data := adminClosureData{u.Profile.Name, closure.TenantName, deletesOn.Format("2 January 2006"), closure.KeepURL}
 	body, err := mailer.RenderTemplate(filepath.Join("templates", adminClosureTemplate), data)
 	if err != nil {
 		return err
 	}
-	return mailer.SendSystem(ctx, mailer.Message{Kind: "core.admin_closure", To: []string{u.Email.String},
+	return mailer.SendSystem(ctx, mailer.Message{Kind: "core.admin_closure", TenantID: tenantID, To: []string{u.Email.String},
 		Subject: "An administrator closed your account", Body: body, HTML: true})
 }
