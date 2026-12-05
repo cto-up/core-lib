@@ -1,13 +1,10 @@
 -- name: GetOrganizationEmail :one
-SELECT * FROM core_organization_email WHERE tenant_id = @tenant_id AND scope = @scope;
-
--- name: ListOrganizationEmails :many
-SELECT * FROM core_organization_email WHERE tenant_id = @tenant_id ORDER BY scope;
+SELECT * FROM core_organization_email WHERE tenant_id = @tenant_id;
 
 -- name: LockOrganizationEmail :one
 -- The organization's row, made if there is none, until the transaction ends.
-INSERT INTO core_organization_email (tenant_id, scope, updated_by) VALUES (@tenant_id, @scope, @updated_by)
-ON CONFLICT (tenant_id, scope) DO UPDATE SET updated_at = now()
+INSERT INTO core_organization_email (tenant_id, updated_by) VALUES (@tenant_id, @updated_by)
+ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
 RETURNING *;
 
 -- name: SaveOrganizationEmail :exec
@@ -16,7 +13,7 @@ UPDATE core_organization_email SET
     pending_expires_at = @pending_expires_at, pending_attempts = @pending_attempts, owned_ids = @owned_ids,
     reply_to = @reply_to, confirmed_at = @confirmed_at, tests_since = @tests_since, tests_sent = @tests_sent,
     daily_max = @daily_max, sent_on = @sent_on, sent_today = @sent_today, updated_by = @updated_by
-WHERE tenant_id = @tenant_id AND scope = @scope;
+WHERE tenant_id = @tenant_id;
 
 -- name: ForgetOwnedConnection :exec
 UPDATE core_organization_email SET owned_ids = array_remove(owned_ids, @connection_id::text)
@@ -35,13 +32,11 @@ UPDATE core_organization_email SET
     last_error = @last_error::text, last_answer = sqlc.narg(last_answer)::text, not_sent = not_sent + 1
 WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text;
 
--- name: ClaimOrganizationEmailAlert :many
--- One caller gets the rows, one for each scope that uses the account: the one
--- that tells the administrators.
+-- name: ClaimOrganizationEmailAlert :execrows
+-- One caller gets the row: the one that tells the administrators.
 UPDATE core_organization_email SET alerted_at = @moment
 WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text AND strikes >= @enough
-  AND (alerted_at IS NULL OR alerted_at <= @quiet_since)
-RETURNING scope;
+  AND (alerted_at IS NULL OR alerted_at <= @quiet_since);
 
 -- name: OrganizationEmailWorks :exec
 UPDATE core_organization_email SET
@@ -54,9 +49,9 @@ JOIN core_users u ON u.id = m.user_id
 WHERE m.tenant_id = @tenant_id AND m.status = 'active' AND u.email IS NOT NULL
   AND m.roles && ARRAY['CUSTOMER_ADMIN', 'ADMIN']::text[];
 
--- name: LockOrganizationEmailAccount :many
-SELECT scope, daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email
-WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text ORDER BY scope FOR UPDATE;
+-- name: LockOrganizationEmailAccount :one
+SELECT daily_max, sent_on, sent_today, limit_told_on FROM core_organization_email
+WHERE tenant_id = @tenant_id AND connection_id = @connection_id::text FOR UPDATE;
 
 -- name: CountOrganizationEmails :exec
 UPDATE core_organization_email SET sent_on = @today::date, sent_today = @sent_today, limit_told_on = sqlc.narg(limit_told_on)

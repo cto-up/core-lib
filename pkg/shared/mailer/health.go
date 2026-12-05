@@ -72,7 +72,7 @@ func (l *deliveryLog) followed(ctx context.Context, a Account, tenantID string, 
 		TenantID: tenantID, ConnectionID: a.Ref, Enough: FailingStrikes,
 		Moment: pgtype.Timestamptz{Time: now, Valid: true}, QuietSince: pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), Valid: true},
 	})
-	if err != nil || len(claimed) == 0 {
+	if err != nil || claimed == 0 {
 		return err
 	}
 	what := "The server cannot be reached, or refuses to send."
@@ -86,23 +86,9 @@ func (l *deliveryLog) followed(ctx context.Context, a Account, tenantID string, 
 	case "sender_rejected":
 		what = "The server does not let this user name send from " + a.From + "."
 	}
-	title := "Your organization's email no longer leaves by your mail server."
-	if a.From != "" {
-		title = "Your organization's email no longer leaves from " + a.From + "."
-	}
-	return l.tellAdministrators(ctx, tenantID, notice{
-		Kind: KindOrganizationEmailFailing, Scope: claimed[0],
-		Subject: "Your organization's email no longer leaves",
-		Title:   title, What: what, Answer: answer,
-		Then: "Invitations, meetings and reminders are not sent until this is corrected. Password and sign-in emails still leave.",
-	})
-}
-
-// notice is an email to an organization's administrators about its own account.
-type notice struct {
-	Kind, Scope, Subject, Title, What, Answer, Then string
-	// Link opens the settings of that scope.
-	Link string
+	return l.tellAdministrators(ctx, tenantID, KindOrganizationEmailFailing, "Your organization's email no longer leaves",
+		"Your organization's email no longer leaves by your mail server.", what, answer,
+		"Invitations, meetings and reminders are not sent until this is corrected. Password and sign-in emails still leave.")
 }
 
 var administratorsEmail = template.Must(template.New("administrators").Parse(`<p><b>{{.Title}}</b> {{.What}}</p>
@@ -111,7 +97,7 @@ var administratorsEmail = template.Must(template.New("administrators").Parse(`<p
 <p>{{if .Link}}<a href="{{.Link}}">Open Organization email</a>{{else}}Open Administration › Organization email.{{end}}</p>`))
 
 // tellAdministrators writes to an organization's administrators by the platform.
-func (l *deliveryLog) tellAdministrators(ctx context.Context, tenantID string, n notice) error {
+func (l *deliveryLog) tellAdministrators(ctx context.Context, tenantID, kind, subject, title, what, answer, then string) error {
 	tenant, err := l.store.GetTenantByTenantID(ctx, tenantID)
 	if err != nil {
 		return fmt.Errorf("the organization to alert: %w", err)
@@ -120,20 +106,18 @@ func (l *deliveryLog) tellAdministrators(ctx context.Context, tenantID string, n
 	if err != nil {
 		return fmt.Errorf("whom to alert: %w", err)
 	}
+	link := ""
 	if domain := config.Domain(); domain != "" && tenant.Subdomain != "" {
-		n.Link = "https://" + tenant.Subdomain + "." + domain + "/admin/organization-email"
-		if n.Scope != "" {
-			n.Link += "?scope=" + n.Scope
-		}
+		link = "https://" + tenant.Subdomain + "." + domain + "/admin/organization-email"
 	}
 	var body strings.Builder
-	if err := administratorsEmail.Execute(&body, n); err != nil {
+	if err := administratorsEmail.Execute(&body, map[string]string{"Title": title, "What": what, "Answer": answer, "Then": then, "Link": link}); err != nil {
 		return err
 	}
 	var failed []error
 	for _, address := range to {
 		failed = append(failed, SendSystem(ctx, Message{
-			Kind: n.Kind, TenantID: tenantID, To: []string{address}, Subject: n.Subject, Body: body.String(), HTML: true,
+			Kind: kind, TenantID: tenantID, To: []string{address}, Subject: subject, Body: body.String(), HTML: true,
 		}))
 	}
 	return errors.Join(failed...)

@@ -114,14 +114,6 @@ const (
 	MemberOfOtherTenants     MemberActionRefusalReason = "member_of_other_tenants"
 )
 
-// Defines values for OrganizationEmailScope.
-const (
-	Agent  OrganizationEmailScope = "agent"
-	Care   OrganizationEmailScope = "care"
-	Lms    OrganizationEmailScope = "lms"
-	Office OrganizationEmailScope = "office"
-)
-
 // Defines values for PendingDeletionStage.
 const (
 	ClosureRequested PendingDeletionStage = "closure_requested"
@@ -731,9 +723,6 @@ type OrganizationEmail struct {
 	// DailyMax Emails a day by the organization's own account, one per recipient. Absent for no limit.
 	DailyMax *int `json:"dailyMax,omitempty"`
 
-	// DefaultFrom Used without an account here: the platform's address, or for a scope the organization's when it has one. Empty when that account cannot be read.
-	DefaultFrom string `json:"defaultFrom"`
-
 	// Dns Whether the sender's domain says who may send for it. Absent when DNS did not answer.
 	Dns *OrganizationEmailDns `json:"dns,omitempty"`
 
@@ -742,9 +731,6 @@ type OrganizationEmail struct {
 	Pending      *OrganizationEmailPending `json:"pending,omitempty"`
 	PlatformFrom string                    `json:"platformFrom"`
 	ReplyTo      *string                   `json:"replyTo,omitempty"`
-
-	// Senders The account in use in every scope that has one.
-	Senders []OrganizationEmailScopedSender `json:"senders"`
 
 	// SentToday Since midnight UTC, by the organization's own account.
 	SentToday int `json:"sentToday"`
@@ -811,18 +797,6 @@ type OrganizationEmailRefusal struct {
 
 	// Error What to change, in words.
 	Error string `json:"error"`
-}
-
-// OrganizationEmailScope The product whose emails have a sender of their own.
-type OrganizationEmailScope string
-
-// OrganizationEmailScopedSender defines model for OrganizationEmailScopedSender.
-type OrganizationEmailScopedSender struct {
-	ConnectionId string `json:"connectionId"`
-	From         string `json:"from"`
-
-	// Scope Empty for the organization's.
-	Scope string `json:"scope"`
 }
 
 // OrganizationEmailSender defines model for OrganizationEmailSender.

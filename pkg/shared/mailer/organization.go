@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
-	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 )
@@ -121,11 +122,13 @@ func systemSender(ctx context.Context, m Message) (Account, string, error) {
 	if accounts == nil || log == nil || m.TenantID == "" || !usesOrganizationAccount(m.Kind) {
 		return SystemAccount(), "", nil
 	}
-	rows, err := log.store.ListOrganizationEmails(ctx, m.TenantID)
+	chosen, err := log.store.GetOrganizationEmail(ctx, m.TenantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SystemAccount(), "", nil
+	}
 	if err != nil {
 		return Account{}, "", fmt.Errorf("%w: %w", ErrAccountUnavailable, err)
 	}
-	chosen := senderFor(ScopeOf(m.Kind), rows)
 	if !chosen.ConnectionID.Valid {
 		return SystemAccount(), chosen.ReplyTo.String, nil
 	}
@@ -136,32 +139,6 @@ func systemSender(ctx context.Context, m Message) (Account, string, error) {
 		return a, "", fmt.Errorf("%w: %w", ErrAccountUnavailable, err)
 	}
 	return a, chosen.ReplyTo.String, nil
-}
-
-// Scopes are the products that may have a sender of their own (office#501).
-var Scopes = []string{"office", "lms", "care", "agent"}
-
-// ScopeOf is the product a kind of email belongs to, "" for the others.
-func ScopeOf(kind string) string {
-	product, _, _ := strings.Cut(kind, ".")
-	if slices.Contains(Scopes, product) {
-		return product
-	}
-	return ""
-}
-
-// senderFor is the product's own sender when it has one, else the
-// organization's. Whether the account works plays no part in it.
-func senderFor(scope string, rows []repository.CoreOrganizationEmail) (organization repository.CoreOrganizationEmail) {
-	for _, r := range rows {
-		if r.Scope == scope && r.ConnectionID.Valid {
-			return r
-		}
-		if r.Scope == "" {
-			organization = r
-		}
-	}
-	return organization
 }
 
 // usesOrganizationAccount keeps the emails that give access to an account on

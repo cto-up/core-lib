@@ -53,12 +53,14 @@ func reserve(ctx context.Context, a Account, m Message) (undo func(), err error)
 	var limit *DailyLimitError
 	if errors.As(err, &limit) {
 		if tell {
-			l.tellLimit(ctx, m.TenantID, m.Kind, limit)
+			l.tellLimit(ctx, m.TenantID, limit)
 		}
 		return undo, limit
 	}
 	if err != nil {
-		logger.Err(err).Str("connection", a.Ref).Msg("mailer: could not count towards the daily limit, sending")
+		if !errors.Is(err, pgx.ErrNoRows) {
+			logger.Err(err).Str("connection", a.Ref).Msg("mailer: could not count towards the daily limit, sending")
+		}
 		return undo, nil
 	}
 	return func() {
@@ -72,22 +74,26 @@ func reserve(ctx context.Context, a Account, m Message) (undo func(), err error)
 	}, nil
 }
 
+// reserve is pgx.ErrNoRows for an account no organization's email leaves by.
 func (l *deliveryLog) reserve(ctx context.Context, a Account, m Message, n int32, today pgtype.Date) (tell bool, err error) {
 	var over error
 	err = pgx.BeginFunc(ctx, l.store.ConnPool, func(tx pgx.Tx) error {
 		q := l.store.Queries.WithTx(tx)
-		rows, err := q.LockOrganizationEmailAccount(ctx, repository.LockOrganizationEmailAccountParams{TenantID: m.TenantID, ConnectionID: a.Ref})
-		if err != nil || len(rows) == 0 {
+		row, err := q.LockOrganizationEmailAccount(ctx, repository.LockOrganizationEmailAccountParams{TenantID: m.TenantID, ConnectionID: a.Ref})
+		if err != nil {
 			return err
 		}
-		sent, limit, told := tally(rows, today)
+		if !SameDay(row.SentOn, today) {
+			row.SentToday = 0
+		}
 		// An administrator repairs the settings whatever the count.
-		if limit > 0 && sent+n > limit && m.Kind != KindOrganizationEmailTest {
-			over = &DailyLimitError{Max: int(limit)}
-			tell, told, n = !told.Valid, today, 0
+		if row.DailyMax.Valid && row.SentToday+n > row.DailyMax.Int32 && m.Kind != KindOrganizationEmailTest {
+			over = &DailyLimitError{Max: int(row.DailyMax.Int32)}
+			tell = !SameDay(row.LimitToldOn, today)
+			row.LimitToldOn, n = today, 0
 		}
 		return q.CountOrganizationEmails(ctx, repository.CountOrganizationEmailsParams{
-			TenantID: m.TenantID, ConnectionID: a.Ref, Today: today, SentToday: sent + n, LimitToldOn: told,
+			TenantID: m.TenantID, ConnectionID: a.Ref, Today: today, SentToday: row.SentToday + n, LimitToldOn: row.LimitToldOn,
 		})
 	})
 	if err != nil {
@@ -96,35 +102,12 @@ func (l *deliveryLog) reserve(ctx context.Context, a Account, m Message, n int32
 	return tell, over
 }
 
-// tally is what an account sent today, its limit (0 for none) and whether its
-// administrators were told. Two products may use one account: they share its
-// count, and the lower of their limits.
-func tally(rows []repository.LockOrganizationEmailAccountRow, today pgtype.Date) (sent, limit int32, told pgtype.Date) {
-	for _, r := range rows {
-		if SameDay(r.SentOn, today) {
-			sent = max(sent, r.SentToday)
-		}
-		if r.DailyMax.Valid && (limit == 0 || r.DailyMax.Int32 < limit) {
-			limit = r.DailyMax.Int32
-		}
-		if SameDay(r.LimitToldOn, today) {
-			told = today
-		}
-	}
-	return sent, limit, told
-}
-
-func (l *deliveryLog) tellLimit(ctx context.Context, tenantID, kind string, limit *DailyLimitError) {
+func (l *deliveryLog) tellLimit(ctx context.Context, tenantID string, limit *DailyLimitError) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	err := l.tellAdministrators(ctx, tenantID, notice{
-		Kind: KindOrganizationEmailLimit, Scope: ScopeOf(kind),
-		Subject: "Your organization's daily limit of emails is reached",
-		Title:   fmt.Sprintf("Your organization's daily limit of %d emails is reached.", limit.Max),
-		Then: "Nothing else leaves by your mail server until midnight UTC, and what is refused today is not sent later by itself. " +
-			"Password and sign-in emails still leave. You can raise the limit in Organization email, if your mail provider allows it.",
-	})
-	if err != nil {
+	if err := l.tellAdministrators(ctx, tenantID, KindOrganizationEmailLimit, "Your organization's daily limit of emails is reached",
+		fmt.Sprintf("Your organization's daily limit of %d emails is reached.", limit.Max), "", "",
+		"Nothing else leaves by your mail server until midnight UTC, and what is refused today is not sent later by itself. Password and sign-in emails still leave. You can raise the limit in Organization email, if your mail provider allows it."); err != nil {
 		logger := util.GetLoggerFromCtx(ctx)
 		logger.Err(err).Msg("mailer: the administrators were not told of the daily limit")
 	}

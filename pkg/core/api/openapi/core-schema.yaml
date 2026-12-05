@@ -779,20 +779,10 @@ components:
               format: date-time
     OrganizationEmail:
       type: object
-      required: [platformFrom, defaultFrom, senders, connections, sentToday]
+      required: [platformFrom, connections, sentToday]
       properties:
         platformFrom:
           type: string
-        defaultFrom:
-          description: >
-            Used without an account here: the platform's address, or for a scope
-            the organization's when it has one. Empty when that account cannot be read.
-          type: string
-        senders:
-          description: The account in use in every scope that has one.
-          type: array
-          items:
-            $ref: "#/components/schemas/OrganizationEmailScopedSender"
         current:
           $ref: "#/components/schemas/OrganizationEmailSender"
         pending:
@@ -814,21 +804,6 @@ components:
         sentToday:
           description: Since midnight UTC, by the organization's own account.
           type: integer
-    OrganizationEmailScope:
-      description: The product whose emails have a sender of their own.
-      type: string
-      enum: [office, lms, care, agent]
-    OrganizationEmailScopedSender:
-      type: object
-      required: [scope, connectionId, from]
-      properties:
-        scope:
-          description: Empty for the organization's.
-          type: string
-        connectionId:
-          type: string
-        from:
-          type: string
     OrganizationEmailHealth:
       description: Present with an account of the organization's own.
       type: object
