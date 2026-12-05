@@ -185,3 +185,14 @@ func organizationSender(s *coreservice.OrganizationSender) *core.OrganizationEma
 	}
 	return out
 }
+
+// CanSendOrganizationEmail implements core.ServerInterface: any member may
+// ask, so that the page where a person sends can say nothing will leave.
+func (h *OrganizationEmailHandler) CanSendOrganizationEmail(c *gin.Context, params core.CanSendOrganizationEmailParams) {
+	tenantID := c.GetString(auth.AUTH_TENANT_ID_KEY)
+	if tenantID == "" {
+		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("an organization is required"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"canSend": mailer.CanSendSystem(c, tenantID, params.Kind)})
+}

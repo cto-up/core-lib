@@ -287,3 +287,42 @@ func TestAnOrganizationGivesItsOwnMailServer(t *testing.T) {
 		require.NotContains(t, all, "secret")
 	})
 }
+
+// Any member learns whether an email would leave, so that the page where they
+// send can say it will not (office#522).
+func TestAMemberLearnsWhetherAnEmailWouldLeave(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	useMailKey(t)
+	ctx := context.Background()
+	store := testutils.NewTestStore(t)
+	key, err := config.MailRecipientKey()
+	require.NoError(t, err)
+	require.NoError(t, mailer.SetDeliveryLog(store, key))
+	mailtest.New(t, "noreply@platform.test", false).AsPlatform(t)
+	mailer.RegisterConnections(&memoryConnections{rows: map[string]mailer.Account{}})
+	t.Cleanup(func() { mailer.RegisterConnections(nil) })
+	signupTenant(t, store, "acme")
+	h := NewOrganizationEmailHandler(store)
+	ask := func(tenant string) (int, string) {
+		w := httptest.NewRecorder()
+		g, _ := gin.CreateTestContext(w)
+		g.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		g.Set(auth.AUTH_TENANT_ID_KEY, tenant)
+		g.Set(auth.AUTH_USER_ID, "bob")
+		g.Set(auth.AUTH_CLAIMS, map[string]interface{}{"USER": true})
+		h.CanSendOrganizationEmail(g, core.CanSendOrganizationEmailParams{Kind: "office.meeting_invitation"})
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+
+	code, body := ask("acme")
+	require.Equal(t, http.StatusOK, code)
+	require.JSONEq(t, `{"canSend": true}`, body)
+
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_global_configs (name, value, user_id) VALUES ($1, 'true', 'admin')`, mailer.OrganizationServerRequiredConfig)
+	require.NoError(t, err)
+	_, body = ask("acme")
+	require.JSONEq(t, `{"canSend": false}`, body)
+
+	code, _ = ask("")
+	require.Equal(t, http.StatusForbidden, code)
+}

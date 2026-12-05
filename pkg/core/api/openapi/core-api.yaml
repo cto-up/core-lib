@@ -233,6 +233,8 @@ paths:
     $ref: "./parts/admin/organization-email-path.yaml"
   /api/v1/organization-email/confirm:
     $ref: "./parts/admin/organization-email-confirm-path.yaml"
+  /api/v1/organization-email/can-send:
+    $ref: "./parts/admin/organization-email-can-send-path.yaml"
   /superadmin-api/v1/mail-sender:
     $ref: "./parts/admin/super-admin-mail-sender-path.yaml"
   /public-api/v1/mail-events/{secret}:

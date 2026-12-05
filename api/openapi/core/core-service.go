@@ -332,6 +332,12 @@ type DetectMeTimeZoneJSONBody struct {
 	TimeZone string `json:"timeZone"`
 }
 
+// CanSendOrganizationEmailParams defines parameters for CanSendOrganizationEmail.
+type CanSendOrganizationEmailParams struct {
+	// Kind the email's kind, such as office.meeting_invitation
+	Kind string `form:"kind" json:"kind"`
+}
+
 // ConfirmOrganizationEmailJSONBody defines parameters for ConfirmOrganizationEmail.
 type ConfirmOrganizationEmailJSONBody struct {
 	Code string `json:"code"`
@@ -923,6 +929,9 @@ type ServerInterface interface {
 
 	// (PUT /api/v1/organization-email)
 	UpdateOrganizationEmail(c *gin.Context)
+
+	// (GET /api/v1/organization-email/can-send)
+	CanSendOrganizationEmail(c *gin.Context, params CanSendOrganizationEmailParams)
 
 	// (POST /api/v1/organization-email/confirm)
 	ConfirmOrganizationEmail(c *gin.Context)
@@ -2457,6 +2466,39 @@ func (siw *ServerInterfaceWrapper) UpdateOrganizationEmail(c *gin.Context) {
 	}
 
 	siw.Handler.UpdateOrganizationEmail(c)
+}
+
+// CanSendOrganizationEmail operation middleware
+func (siw *ServerInterfaceWrapper) CanSendOrganizationEmail(c *gin.Context) {
+
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CanSendOrganizationEmailParams
+
+	// ------------- Required query parameter "kind" -------------
+
+	if paramValue := c.Query("kind"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Query argument kind is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "kind", c.Request.URL.Query(), &params.Kind)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter kind: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CanSendOrganizationEmail(c, params)
 }
 
 // ConfirmOrganizationEmail operation middleware
@@ -4970,6 +5012,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.DELETE(options.BaseURL+"/api/v1/organization-email", wrapper.DeleteOrganizationEmail)
 	router.GET(options.BaseURL+"/api/v1/organization-email", wrapper.GetOrganizationEmail)
 	router.PUT(options.BaseURL+"/api/v1/organization-email", wrapper.UpdateOrganizationEmail)
+	router.GET(options.BaseURL+"/api/v1/organization-email/can-send", wrapper.CanSendOrganizationEmail)
 	router.POST(options.BaseURL+"/api/v1/organization-email/confirm", wrapper.ConfirmOrganizationEmail)
 	router.GET(options.BaseURL+"/api/v1/reseller/tenants", wrapper.ListResellerTenants)
 	router.POST(options.BaseURL+"/api/v1/tenant/pictures/background", wrapper.UploadTenantBackground)

@@ -396,7 +396,7 @@ type EmailDelivery struct {
 	AddressBounced *bool     `json:"addressBounced,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
 
-	// ErrorClass compose | dial | tls | auth | timeout | connection | account_unavailable | sender_rejected | recipient_rejected | message_rejected; for a suppressed email: bounced | complained | sender_stopped
+	// ErrorClass compose | dial | tls | auth | timeout | connection | account_unavailable | no_mail_server | sender_rejected | recipient_rejected | message_rejected; for a suppressed email: bounced | complained | sender_stopped
 	ErrorClass *string            `json:"errorClass"`
 	Id         openapi_types.UUID `json:"id"`
 

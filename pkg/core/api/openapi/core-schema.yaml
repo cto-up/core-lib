@@ -987,7 +987,7 @@ components:
           type: string
           nullable: true
           description: >
-            compose | dial | tls | auth | timeout | connection | account_unavailable |
+            compose | dial | tls | auth | timeout | connection | account_unavailable | no_mail_server |
             sender_rejected | recipient_rejected | message_rejected; for a suppressed
             email: bounced | complained | sender_stopped
         suppressedSince:

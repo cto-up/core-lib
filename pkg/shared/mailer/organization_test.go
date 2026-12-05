@@ -164,3 +164,76 @@ func TestAnEmailShowsTheMemberItIsWrittenFor(t *testing.T) {
 		require.Contains(t, data, "Reply-To: <ada@acme.test>\r\n", "before the organization's own")
 	}
 }
+
+func TestARequiredServerStopsTheEmailOfAnOrganizationWithout(t *testing.T) {
+	ctx := context.Background()
+	store := testutils.NewTestStore(t)
+	require.NoError(t, mailer.SetDeliveryLog(store, make([]byte, 32)))
+	platform := mailtest.New(t, "noreply@platform.test", false)
+	platform.AsPlatform(t)
+	acme := mailtest.New(t, "team@acme.test", false)
+	mailer.RegisterConnections(accountsFunc(func(context.Context, string, string) (mailer.Account, error) {
+		return acme.Account, nil
+	}))
+	t.Cleanup(func() { mailer.RegisterConnections(nil) })
+	_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id)
+		SELECT id, id, id, false, 'owner' FROM unnest(ARRAY['acme', 'bare', 'waiting']) id`)
+	require.NoError(t, err)
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_organization_email (tenant_id, connection_id, pending_id, updated_by) VALUES
+		('acme', 'conn-acme', NULL, 'u'), ('waiting', NULL, 'conn-acme', 'u')`)
+	require.NoError(t, err)
+	send := func(tenant, kind string) error {
+		return mailer.SendSystem(ctx, mailer.Message{Kind: kind, TenantID: tenant, To: []string{"ana@globex.test"}, Subject: "s", Body: "b"})
+	}
+	setRequired(t, ctx, store, "true")
+
+	for _, tenant := range []string{"bare", "waiting"} {
+		for _, kind := range []string{"office.meeting_invitation", "lms.reminder", "care.circle_message", "agent.approval"} {
+			t.Run(tenant+" does not send "+kind, func(t *testing.T) {
+				was := len(platform.Messages())
+				err := send(tenant, kind)
+				require.ErrorIs(t, err, mailer.ErrNoOrganizationServer)
+				require.ErrorIs(t, err, mailer.ErrOrganizationAccount)
+				require.Len(t, platform.Messages(), was)
+				_, status, class := lastDelivery(t, store)
+				require.Equal(t, mailer.StatusFailed, status)
+				require.Equal(t, "no_mail_server", class)
+				require.False(t, mailer.CanSendSystem(ctx, tenant, kind))
+			})
+		}
+		for _, kind := range []string{"core.tenant_invitation", "core.membership_added", "core.password_reset"} {
+			t.Run(tenant+" still sends "+kind+" by the platform", func(t *testing.T) {
+				was := len(platform.Messages())
+				require.NoError(t, send(tenant, kind))
+				require.Len(t, platform.Messages(), was+1)
+			})
+		}
+	}
+	t.Run("an organization with its server is unchanged", func(t *testing.T) {
+		was := len(acme.Messages())
+		require.NoError(t, send("acme", "office.meeting_invitation"))
+		require.Len(t, acme.Messages(), was+1)
+	})
+	t.Run("off, an organization without a server uses the platform", func(t *testing.T) {
+		setRequired(t, ctx, store, "false")
+		was := len(platform.Messages())
+		require.NoError(t, send("bare", "office.meeting_invitation"))
+		require.Len(t, platform.Messages(), was+1)
+	})
+	t.Run("a product without connections cannot honour it", func(t *testing.T) {
+		setRequired(t, ctx, store, "true")
+		mailer.RegisterConnections(nil)
+		require.False(t, mailer.OrganizationServerRequired(ctx))
+		require.NoError(t, send("bare", "office.meeting_invitation"))
+	})
+}
+
+// setRequired sets the platform's setting that each organization sends by its own server.
+func setRequired(t *testing.T, ctx context.Context, store *db.Store, value string) {
+	t.Helper()
+	_, err := store.ConnPool.Exec(ctx, `INSERT INTO core_global_configs (name, value, user_id) VALUES ($1, $2, 'admin')
+		ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value`, mailer.OrganizationServerRequiredConfig, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

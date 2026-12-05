@@ -1,0 +1,25 @@
+get:
+  description: >
+    Whether an email of that kind would leave for this organization now: false
+    when the platform requires the organization's own mail server and it has
+    none (office#522). Any member, so that a page can say so where a person
+    sends.
+  operationId: canSendOrganizationEmail
+  parameters:
+    - name: kind
+      in: query
+      required: true
+      description: the email's kind, such as office.meeting_invitation
+      schema:
+        type: string
+  responses:
+    "200":
+      description: whether it would leave
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [canSend]
+            properties:
+              canSend:
+                type: boolean

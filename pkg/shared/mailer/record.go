@@ -132,6 +132,9 @@ func classify(err error, composeFailed bool) outcome {
 	if errors.Is(err, ErrAccountUnavailable) {
 		return outcome{status: StatusFailed, errorClass: "account_unavailable"}
 	}
+	if errors.Is(err, ErrNoOrganizationServer) {
+		return outcome{status: StatusFailed, errorClass: "no_mail_server"}
+	}
 	var se *mail.SendError
 	if errors.As(err, &se) {
 		switch se.Reason {
