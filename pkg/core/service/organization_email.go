@@ -555,3 +555,34 @@ func isAddress(s string) bool {
 }
 
 func nullText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
+
+// OrganizationEmailStatus is what the banner on every admin page says (office#524).
+type OrganizationEmailStatus struct {
+	// ServerMissing: the platform requires the organization's own server and it has none.
+	ServerMissing bool
+	NotSent       int
+	Since         *time.Time
+}
+
+// Status reads it.
+func (s *OrganizationEmailService) Status(ctx context.Context, tenantID string) (OrganizationEmailStatus, error) {
+	var out OrganizationEmailStatus
+	if !mailer.OrganizationServerRequired(ctx) {
+		return out, nil
+	}
+	row, err := s.store.GetOrganizationEmail(ctx, tenantID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return out, fmt.Errorf("organization email: %w", err)
+	}
+	if out.ServerMissing = !row.ConnectionID.Valid; !out.ServerMissing {
+		return out, nil
+	}
+	unsent, err := s.store.CountUnsentForNoMailServer(ctx, tenantID)
+	if err != nil {
+		return out, fmt.Errorf("organization email: %w", err)
+	}
+	if out.NotSent = int(unsent.NotSent); out.NotSent > 0 {
+		out.Since = &unsent.Since
+	}
+	return out, nil
+}

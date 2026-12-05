@@ -291,15 +291,19 @@ WHERE ($3::text IS NULL
        OR UPPER(subdomain) LIKE UPPER($3::text))
 AND (reseller_id = $4 OR $4 IS NULL)
 ORDER BY
+  -- mail_server: the organizations without their own server first (office#524).
+  CASE WHEN $5::text = 'mail_server' THEN EXISTS (SELECT 1 FROM core_organization_email e
+       WHERE e.tenant_id = core_tenants.tenant_id AND e.connection_id IS NOT NULL) END,
+  CASE WHEN $5::text = 'mail_server' THEN "name" END ASC,
   CASE
-            WHEN $5::text = 'asc' and $6::text = 'tenant_id' THEN "tenant_id"
-            WHEN $5::text = 'asc' and $6::text = 'name' THEN "name"
-            WHEN $5::text = 'asc' and $6::text = 'subdomain' THEN "subdomain"
+            WHEN $6::text = 'asc' and $5::text = 'tenant_id' THEN "tenant_id"
+            WHEN $6::text = 'asc' and $5::text = 'name' THEN "name"
+            WHEN $6::text = 'asc' and $5::text = 'subdomain' THEN "subdomain"
         END ASC,
   CASE
-            WHEN (NOT $5::text = 'asc') and $6::text = 'tenant_id' THEN "tenant_id"
-            WHEN (NOT $5::text = 'asc') and $6::text = 'name' THEN "name"
-            WHEN (NOT $5::text = 'asc') and $6::text = 'subdomain' THEN "subdomain"
+            WHEN (NOT $6::text = 'asc') and $5::text = 'tenant_id' THEN "tenant_id"
+            WHEN (NOT $6::text = 'asc') and $5::text = 'name' THEN "name"
+            WHEN (NOT $6::text = 'asc') and $5::text = 'subdomain' THEN "subdomain"
         END DESC
 LIMIT $1
 OFFSET $2
@@ -310,8 +314,8 @@ type ListTenantsParams struct {
 	Offset     int32       `json:"offset"`
 	Like       pgtype.Text `json:"like"`
 	ResellerID pgtype.Text `json:"reseller_id"`
-	Order      string      `json:"order"`
 	SortBy     string      `json:"sortBy"`
+	Order      string      `json:"order"`
 }
 
 func (q *Queries) ListTenants(ctx context.Context, arg ListTenantsParams) ([]CoreTenant, error) {
@@ -320,8 +324,8 @@ func (q *Queries) ListTenants(ctx context.Context, arg ListTenantsParams) ([]Cor
 		arg.Offset,
 		arg.Like,
 		arg.ResellerID,
-		arg.Order,
 		arg.SortBy,
+		arg.Order,
 	)
 	if err != nil {
 		return nil, err

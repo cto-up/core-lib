@@ -10,3 +10,8 @@ allOf:
         format: uuid
       tenant_id:
         type: string
+      mailFrom:
+        description: >
+          The address the organization's email leaves from by its own server;
+          absent for none. In the super-admin list only (office#524).
+        type: string

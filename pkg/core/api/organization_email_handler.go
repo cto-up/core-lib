@@ -198,3 +198,16 @@ func (h *OrganizationEmailHandler) CanSendOrganizationEmail(c *gin.Context, para
 	}
 	c.JSON(http.StatusOK, gin.H{"canSend": mailer.CanSendSystem(c, tenantID, params.Kind)})
 }
+
+// GetOrganizationEmailStatus implements core.ServerInterface.
+func (h *OrganizationEmailHandler) GetOrganizationEmailStatus(c *gin.Context) {
+	tenantID, _, ok := h.administrator(c)
+	if !ok {
+		return
+	}
+	s, err := h.settings.Status(c.Request.Context(), tenantID)
+	if h.failed(c, err) {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"serverMissing": s.ServerMissing, "notSent": s.NotSent, "since": s.Since})
+}

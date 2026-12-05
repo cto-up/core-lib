@@ -17,6 +17,10 @@ WHERE (sqlc.narg('like')::text IS NULL
        OR UPPER(subdomain) LIKE UPPER(sqlc.narg('like')::text))
 AND (reseller_id = sqlc.narg('reseller_id') OR sqlc.narg('reseller_id') IS NULL)
 ORDER BY
+  -- mail_server: the organizations without their own server first (office#524).
+  CASE WHEN sqlc.arg('sortBy')::text = 'mail_server' THEN EXISTS (SELECT 1 FROM core_organization_email e
+       WHERE e.tenant_id = core_tenants.tenant_id AND e.connection_id IS NOT NULL) END,
+  CASE WHEN sqlc.arg('sortBy')::text = 'mail_server' THEN "name" END ASC,
   CASE
             WHEN sqlc.arg('order')::text = 'asc' and sqlc.arg('sortBy')::text = 'tenant_id' THEN "tenant_id"
             WHEN sqlc.arg('order')::text = 'asc' and sqlc.arg('sortBy')::text = 'name' THEN "name"

@@ -1,0 +1,23 @@
+get:
+  description: >
+    For the banner on every admin page: whether the platform requires the
+    organization's own mail server and it has none, and what was not sent
+    since its settings last changed (office#524). CUSTOMER_ADMIN and above.
+  operationId: getOrganizationEmailStatus
+  responses:
+    "200":
+      description: the status
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [serverMissing, notSent]
+            properties:
+              serverMissing:
+                type: boolean
+              notSent:
+                type: integer
+              since:
+                description: the first email not sent
+                type: string
+                format: date-time

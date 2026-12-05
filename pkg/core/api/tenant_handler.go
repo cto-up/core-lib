@@ -11,6 +11,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 	fileservice "github.com/cto-up/core-lib/pkg/shared/fileservice"
+	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	"github.com/cto-up/core-lib/pkg/shared/repository/subentity"
 	"github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
@@ -466,7 +467,17 @@ func (exh *TenantHandler) ListTenants(c *gin.Context, params api.ListTenantsPara
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return
 	}
-	c.JSON(http.StatusOK, tenants)
+	out := make([]listedTenant, len(tenants))
+	for i, t := range tenants {
+		out[i] = listedTenant{CoreTenant: t, MailFrom: mailer.OrganizationFrom(c, t.TenantID)}
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// listedTenant is a tenant with the address its email leaves from (office#524).
+type listedTenant struct {
+	repository.CoreTenant
+	MailFrom string `json:"mailFrom,omitempty"`
 }
 
 // (GET /api/v1/reseller/tenants)

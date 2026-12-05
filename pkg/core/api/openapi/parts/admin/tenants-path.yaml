@@ -19,7 +19,7 @@ get:
         format: int32
     - name: sortBy
       in: query
-      description: field to sort by
+      description: field to sort by; mail_server puts the organizations without their own server first
       required: false
       schema:
         type: string

@@ -905,10 +905,13 @@ type PublicTenantSchema struct {
 	Id       openapi_types.UUID `json:"id"`
 
 	// IsDisabled When true, all API requests for this tenant are rejected with 403.
-	IsDisabled *bool  `json:"is_disabled,omitempty"`
-	IsReseller *bool  `json:"is_reseller,omitempty"`
-	Name       string `json:"name"`
-	Profile    struct {
+	IsDisabled *bool `json:"is_disabled,omitempty"`
+	IsReseller *bool `json:"is_reseller,omitempty"`
+
+	// MailFrom The address the organization's email leaves from by its own server; absent for none. In the super-admin list only (office#524).
+	MailFrom *string `json:"mailFrom,omitempty"`
+	Name     string  `json:"name"`
+	Profile  struct {
 		DarkColors struct {
 			Accent                   *string `json:"accent,omitempty"`
 			AccentForeground         *string `json:"accent-foreground,omitempty"`
@@ -1043,8 +1046,11 @@ type Tenant struct {
 	Id              openapi_types.UUID `json:"id"`
 
 	// IsDisabled When true, all API requests for this tenant are rejected with 403.
-	IsDisabled *bool   `json:"is_disabled,omitempty"`
-	IsReseller *bool   `json:"is_reseller,omitempty"`
+	IsDisabled *bool `json:"is_disabled,omitempty"`
+	IsReseller *bool `json:"is_reseller,omitempty"`
+
+	// MailFrom The address the organization's email leaves from by its own server; absent for none. In the super-admin list only (office#524).
+	MailFrom   *string `json:"mailFrom,omitempty"`
 	Name       string  `json:"name"`
 	ResellerId *string `json:"reseller_id"`
 	Subdomain  string  `json:"subdomain"`

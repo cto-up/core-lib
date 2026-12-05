@@ -125,6 +125,26 @@ func (q *Queries) CountSoleOrganizationMembers(ctx context.Context, arg CountSol
 	return column_1, err
 }
 
+const countUnsentForNoMailServer = `-- name: CountUnsentForNoMailServer :one
+SELECT COUNT(*)::int AS not_sent, COALESCE(MIN(d.created_at), now())::timestamptz AS since FROM core_email_deliveries d
+WHERE d.tenant_id = $1::text AND d.error_class = 'no_mail_server'
+  AND d.created_at > COALESCE((SELECT e.updated_at FROM core_organization_email e WHERE e.tenant_id = $1::text), '-infinity')
+`
+
+type CountUnsentForNoMailServerRow struct {
+	NotSent int32     `json:"not_sent"`
+	Since   time.Time `json:"since"`
+}
+
+// The emails an organization did not send for want of a server since its
+// settings last changed (office#524).
+func (q *Queries) CountUnsentForNoMailServer(ctx context.Context, tenantID string) (CountUnsentForNoMailServerRow, error) {
+	row := q.db.QueryRow(ctx, countUnsentForNoMailServer, tenantID)
+	var i CountUnsentForNoMailServerRow
+	err := row.Scan(&i.NotSent, &i.Since)
+	return i, err
+}
+
 const forgetOwnedConnection = `-- name: ForgetOwnedConnection :exec
 UPDATE core_organization_email SET owned_ids = array_remove(owned_ids, $1::text)
 WHERE tenant_id = $2

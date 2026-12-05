@@ -96,6 +96,24 @@ func OrganizationServerRequired(ctx context.Context) bool {
 	return err == nil && strings.EqualFold(strings.TrimSpace(cfg.Value.String), "true")
 }
 
+// OrganizationFrom is the address an organization's email leaves from by its
+// own confirmed server, "" for none: for a super-admin's list (office#524).
+func OrganizationFrom(ctx context.Context, tenantID string) string {
+	accounts, log := RegisteredConnections(), installed.Load()
+	if accounts == nil || log == nil {
+		return ""
+	}
+	chosen, err := log.store.GetOrganizationEmail(ctx, tenantID)
+	if err != nil || !chosen.ConnectionID.Valid {
+		return ""
+	}
+	a, err := accounts.Account(ctx, tenantID, chosen.ConnectionID.String)
+	if err != nil {
+		return ""
+	}
+	return a.From
+}
+
 // SendSystem delivers a message the product writes, by the organization's own
 // account when it chose one (ADR 108), and by the platform's otherwise.
 //

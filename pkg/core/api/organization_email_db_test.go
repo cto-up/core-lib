@@ -340,3 +340,74 @@ func TestAMemberLearnsWhetherAnEmailWouldLeave(t *testing.T) {
 	code, _ = ask("")
 	require.Equal(t, http.StatusForbidden, code)
 }
+
+// Without the server the platform requires, an administrator learns what did
+// not leave, and a super-admin sees which organizations have none (office#524).
+func TestAMissingServerIsToldToAdministratorsAndSuperAdmins(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	useMailKey(t)
+	ctx := context.Background()
+	store := testutils.NewTestStore(t)
+	key, err := config.MailRecipientKey()
+	require.NoError(t, err)
+	require.NoError(t, mailer.SetDeliveryLog(store, key))
+	mailtest.New(t, "noreply@platform.test", false).AsPlatform(t)
+	acme := mailtest.New(t, "team@acme.test", false)
+	mailer.RegisterConnections(&memoryConnections{rows: map[string]mailer.Account{"acme/shared": acme.Account}})
+	t.Cleanup(func() { mailer.RegisterConnections(nil) })
+	for _, id := range []string{"acme", "bare", "zeta"} {
+		signupTenant(t, store, id)
+	}
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_organization_email (tenant_id, connection_id, updated_by) VALUES ('acme', 'shared', 'u')`)
+	require.NoError(t, err)
+
+	status := func(tenant string) (s struct {
+		ServerMissing bool       `json:"serverMissing"`
+		NotSent       int        `json:"notSent"`
+		Since         *time.Time `json:"since"`
+	}) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		g, _ := gin.CreateTestContext(w)
+		g.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		g.Set(auth.AUTH_TENANT_ID_KEY, tenant)
+		g.Set(auth.AUTH_USER_ID, "ana")
+		g.Set(auth.AUTH_CLAIMS, map[string]interface{}{"CUSTOMER_ADMIN": true})
+		NewOrganizationEmailHandler(store).GetOrganizationEmailStatus(g)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &s))
+		return s
+	}
+
+	require.False(t, status("bare").ServerMissing, "the setting is off")
+	_, err = store.ConnPool.Exec(ctx, `INSERT INTO core_global_configs (name, value, user_id) VALUES ($1, 'true', 'admin')`, mailer.OrganizationServerRequiredConfig)
+	require.NoError(t, err)
+	require.False(t, status("acme").ServerMissing)
+	s := status("bare")
+	require.True(t, s.ServerMissing)
+	require.Zero(t, s.NotSent)
+	require.Nil(t, s.Since)
+	for range 2 {
+		require.ErrorIs(t, mailer.SendSystem(ctx, mailer.Message{Kind: "office.meeting_invitation", TenantID: "bare",
+			To: []string{"bob@x.test"}, Subject: "s", Body: "b"}), mailer.ErrNoOrganizationServer)
+	}
+	s = status("bare")
+	require.Equal(t, 2, s.NotSent)
+	require.WithinDuration(t, time.Now(), *s.Since, time.Minute)
+
+	w := httptest.NewRecorder()
+	g, _ := gin.CreateTestContext(w)
+	g.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	sortBy := "mail_server"
+	NewTenantHandler(store, nil, nil).ListTenants(g, core.ListTenantsParams{SortBy: &sortBy})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var listed []struct {
+		TenantID string `json:"tenant_id"`
+		MailFrom string `json:"mailFrom"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
+	require.Len(t, listed, 3)
+	require.Equal(t, []string{"bare", "zeta", "acme"}, []string{listed[0].TenantID, listed[1].TenantID, listed[2].TenantID})
+	require.Equal(t, "", listed[0].MailFrom)
+	require.Equal(t, "team@acme.test", listed[2].MailFrom)
+}

@@ -84,3 +84,10 @@ WHERE lower(u.email::text) = ANY(@emails::text[])
 SELECT MIN(tenant_id)::text FROM core_user_tenant_memberships
 WHERE user_id = @user_id AND status = 'active'
 HAVING COUNT(DISTINCT tenant_id) = 1;
+
+-- name: CountUnsentForNoMailServer :one
+-- The emails an organization did not send for want of a server since its
+-- settings last changed (office#524).
+SELECT COUNT(*)::int AS not_sent, COALESCE(MIN(d.created_at), now())::timestamptz AS since FROM core_email_deliveries d
+WHERE d.tenant_id = @tenant_id::text AND d.error_class = 'no_mail_server'
+  AND d.created_at > COALESCE((SELECT e.updated_at FROM core_organization_email e WHERE e.tenant_id = @tenant_id::text), '-infinity');

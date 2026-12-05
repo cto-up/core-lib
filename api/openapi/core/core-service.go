@@ -585,7 +585,7 @@ type ListTenantsParams struct {
 	// PageSize maximum number of results to return
 	PageSize *int32 `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
-	// SortBy field to sort by
+	// SortBy field to sort by; mail_server puts the organizations without their own server first
 	SortBy *string `form:"sortBy,omitempty" json:"sortBy,omitempty"`
 
 	// Order sort order
@@ -935,6 +935,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/organization-email/confirm)
 	ConfirmOrganizationEmail(c *gin.Context)
+
+	// (GET /api/v1/organization-email/status)
+	GetOrganizationEmailStatus(c *gin.Context)
 
 	// (GET /api/v1/reseller/tenants)
 	ListResellerTenants(c *gin.Context)
@@ -2512,6 +2515,19 @@ func (siw *ServerInterfaceWrapper) ConfirmOrganizationEmail(c *gin.Context) {
 	}
 
 	siw.Handler.ConfirmOrganizationEmail(c)
+}
+
+// GetOrganizationEmailStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganizationEmailStatus(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetOrganizationEmailStatus(c)
 }
 
 // ListResellerTenants operation middleware
@@ -5014,6 +5030,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PUT(options.BaseURL+"/api/v1/organization-email", wrapper.UpdateOrganizationEmail)
 	router.GET(options.BaseURL+"/api/v1/organization-email/can-send", wrapper.CanSendOrganizationEmail)
 	router.POST(options.BaseURL+"/api/v1/organization-email/confirm", wrapper.ConfirmOrganizationEmail)
+	router.GET(options.BaseURL+"/api/v1/organization-email/status", wrapper.GetOrganizationEmailStatus)
 	router.GET(options.BaseURL+"/api/v1/reseller/tenants", wrapper.ListResellerTenants)
 	router.POST(options.BaseURL+"/api/v1/tenant/pictures/background", wrapper.UploadTenantBackground)
 	router.POST(options.BaseURL+"/api/v1/tenant/pictures/background-mobile", wrapper.UploadTenantBackgroundMobile)
