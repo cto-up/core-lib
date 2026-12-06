@@ -15,6 +15,7 @@ import (
 	sqlservice "github.com/cto-up/core-lib/pkg/shared/sql"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -336,6 +337,35 @@ func (uh *SharedUserService) RemoveUserFromTenant(c *gin.Context, authClient aut
 	}
 
 	return err
+}
+
+// ErrMayNotGrantRoles refuses a change that would hand back roles above the caller.
+var ErrMayNotGrantRoles = errors.New("may not grant this member's roles")
+
+// ReactivateUserInTenant is RemoveUserFromTenant undone: the row back to
+// active AND the claim back on the identity. The claim is what grants access,
+// so flipping the row alone shows "Active" to someone who still cannot sign in.
+func (uh *SharedUserService) ReactivateUserInTenant(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string) error {
+	return pgx.BeginFunc(c, uh.store.ConnPool, func(tx pgx.Tx) error {
+		m, err := uh.store.Queries.WithTx(tx).ReactivateUserMembership(c, repository.ReactivateUserMembershipParams{
+			UserID: userId, TenantID: tenantId,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotTenantMember
+		}
+		if err != nil {
+			return err
+		}
+		roles := make([]core.Role, len(m.Roles))
+		for i, r := range m.Roles {
+			roles[i] = core.Role(r)
+		}
+		// Reactivating gives the roles back, so it is refused like granting them.
+		if err := auth.HasRightsForRoles(c, roles); err != nil {
+			return fmt.Errorf("%w: %v", ErrMayNotGrantRoles, err)
+		}
+		return authClient.SetCustomUserClaims(c, userId, TenantMembershipClaims(tenantId, m.Roles))
+	})
 }
 
 func (uh *SharedUserService) GetFullUserByID(c *gin.Context, authClient auth.AuthClient, tenantID string, id string) (FullUser, error) {

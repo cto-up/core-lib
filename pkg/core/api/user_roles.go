@@ -1,12 +1,13 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/cto-up/core-lib/api/helpers"
 	core "github.com/cto-up/core-lib/api/openapi/core"
-	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	access "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 )
@@ -95,18 +96,27 @@ func (o *userOps) updateUserStatus(c *gin.Context, scope TenantScope, userID str
 func (o *userOps) reactivateUser(c *gin.Context, scope TenantScope, userID string) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 
+	if !o.requireAdminPrivileges(c, "reactivate a member") {
+		return
+	}
 	target, ok := resolve(c, scope)
 	if !ok {
 		return
 	}
-	err := o.store.ReactivateUserMembership(c, repository.ReactivateUserMembershipParams{
-		UserID:   userID,
-		TenantID: target.id,
-	})
-	if err != nil {
-		logger.Err(err).Msg("Failed to reactivate user membership")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+	client, ok := target.client(c)
+	if !ok {
 		return
 	}
-	c.Status(http.StatusNoContent)
+	err := o.userService.ReactivateUserInTenant(c, client, target.id, userID)
+	switch {
+	case errors.Is(err, access.ErrNotTenantMember):
+		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("no removed membership for this user in this tenant"))
+	case errors.Is(err, access.ErrMayNotGrantRoles):
+		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
+	case err != nil:
+		logger.Err(err).Msg("Failed to reactivate user membership")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+	default:
+		c.Status(http.StatusNoContent)
+	}
 }

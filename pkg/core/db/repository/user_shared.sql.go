@@ -1812,10 +1812,12 @@ func (q *Queries) MarkInactivityWarned(ctx context.Context, id string) (int64, e
 	return result.RowsAffected(), nil
 }
 
-const reactivateUserMembership = `-- name: ReactivateUserMembership :exec
+const reactivateUserMembership = `-- name: ReactivateUserMembership :one
 UPDATE core_user_tenant_memberships
 SET status = 'active', updated_at = NOW()
 WHERE user_id = $1 AND tenant_id = $2
+  AND status IN ('active', 'inactive')
+RETURNING id, user_id, tenant_id, status, invited_by, invited_at, joined_at, created_at, updated_at, roles, feature_licenses, dormant_purged_at
 `
 
 type ReactivateUserMembershipParams struct {
@@ -1823,9 +1825,25 @@ type ReactivateUserMembershipParams struct {
 	TenantID string `json:"tenant_id"`
 }
 
-func (q *Queries) ReactivateUserMembership(ctx context.Context, arg ReactivateUserMembershipParams) error {
-	_, err := q.db.Exec(ctx, reactivateUserMembership, arg.UserID, arg.TenantID)
-	return err
+// An unanswered invitation is not reactivated: nobody accepted it yet.
+func (q *Queries) ReactivateUserMembership(ctx context.Context, arg ReactivateUserMembershipParams) (CoreUserTenantMembership, error) {
+	row := q.db.QueryRow(ctx, reactivateUserMembership, arg.UserID, arg.TenantID)
+	var i CoreUserTenantMembership
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TenantID,
+		&i.Status,
+		&i.InvitedBy,
+		&i.InvitedAt,
+		&i.JoinedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Roles,
+		&i.FeatureLicenses,
+		&i.DormantPurgedAt,
+	)
+	return i, err
 }
 
 const removeRoleFromUserTenantMembership = `-- name: RemoveRoleFromUserTenantMembership :one

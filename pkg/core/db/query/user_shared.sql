@@ -53,10 +53,13 @@ LIMIT $1
 OFFSET $2;
 
 
--- name: ReactivateUserMembership :exec
+-- name: ReactivateUserMembership :one
+-- An unanswered invitation is not reactivated: nobody accepted it yet.
 UPDATE core_user_tenant_memberships
 SET status = 'active', updated_at = NOW()
-WHERE user_id = sqlc.arg(user_id) AND tenant_id = sqlc.arg(tenant_id);
+WHERE user_id = sqlc.arg(user_id) AND tenant_id = sqlc.arg(tenant_id)
+  AND status IN ('active', 'inactive')
+RETURNING *;
 
 -- name: ListSharedUsersByTenantAllStatuses :many
 SELECT

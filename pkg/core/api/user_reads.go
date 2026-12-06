@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/cto-up/core-lib/api/helpers"
@@ -10,6 +11,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/repository/subentity"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -119,6 +121,12 @@ func (o *userOps) getUserByID(c *gin.Context, scope TenantScope, id string) {
 		user, err = o.userService.GetUserByID(c, id)
 	} else {
 		user, err = o.userService.GetUserByTenantIDByID(c, target.id, id)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A removed member is still listed (inactive), so this is reachable from
+		// the list itself: it is a missing user, not a server fault.
+		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found in this tenant"))
+		return
 	}
 	if err != nil {
 		logger.Err(err).Msg("Failed to get user by ID")

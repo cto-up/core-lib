@@ -20,6 +20,7 @@ type UserService interface {
 	UpdateUser(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string, req core.UpdateUserJSONRequestBody) error
 	DeleteUser(c *gin.Context, authClient auth.AuthClient, userId string) error
 	RemoveUserFromTenant(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string) error
+	ReactivateUserInTenant(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string) error
 
 	InitUserInDatabase(ctx context.Context, tenantId string, userID string) (repository.CoreUser, error)
 	UpdateUserProfileInDatabase(ctx context.Context, tenantId string, userID string, req subentity.UserProfile) error
