@@ -294,7 +294,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [member_of_other_tenants, deletion_already_scheduled]
+          enum: [member_of_other_tenants, deletion_already_scheduled, member_still_active]
         message:
           type: string
     UserDataExport:

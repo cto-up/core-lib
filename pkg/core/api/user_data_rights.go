@@ -14,6 +14,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // A member's data-protection rights, exercised by an administrator on their
@@ -25,11 +26,15 @@ import (
 // tenant ADMIN may do them only for somebody who belongs to no other active
 // tenant; a SUPER_ADMIN may always.
 
-const exportResource = "core.user_export"
+const (
+	exportResource  = "core.user_export"
+	erasureResource = "core.member_erasure"
+)
 
 var (
 	msgOtherTenants = "This person also belongs to another organization; their data there is not yours to export or close. A platform administrator can do it, or they can do it from their account."
 	msgScheduled    = "This account is already scheduled for deletion."
+	msgStillActive  = "Only a removed member can be erased. Remove them from the organization first."
 )
 
 // memberInScope resolves the tenant and applies the guards every on-behalf
@@ -68,18 +73,8 @@ func (o *userOps) memberInScope(c *gin.Context, scope TenantScope, userID string
 	if !o.refuseIfTargetOutranks(c, target.id, userID) {
 		return scoped{}, false
 	}
-	// Tenant roles say nothing about a platform administrator.
-	if !auth.IsSuperAdmin(c) {
-		user, err := o.store.GetSharedUserByID(c, userID)
-		if err != nil {
-			logger.Err(err).Msg("failed to get user")
-			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-			return scoped{}, false
-		}
-		if slices.Contains(user.Roles, string(core.SUPERADMIN)) {
-			c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("caller does not have rights over this user"))
-			return scoped{}, false
-		}
+	if !o.refuseIfPlatformAdmin(c, userID) {
+		return scoped{}, false
 	}
 
 	if accountWide && !auth.IsSuperAdmin(c) {
@@ -98,6 +93,25 @@ func (o *userOps) memberInScope(c *gin.Context, scope TenantScope, userID string
 		}
 	}
 	return target, true
+}
+
+// refuseIfPlatformAdmin reports whether to continue. Tenant roles say nothing
+// about a platform administrator.
+func (o *userOps) refuseIfPlatformAdmin(c *gin.Context, userID string) bool {
+	if auth.IsSuperAdmin(c) {
+		return true
+	}
+	user, err := o.store.GetSharedUserByID(c, userID)
+	if err != nil {
+		logCtxErr(c, err).Msg("failed to get user")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return false
+	}
+	if slices.Contains(user.Roles, string(core.SUPERADMIN)) {
+		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("caller does not have rights over this user"))
+		return false
+	}
+	return true
 }
 
 func (o *userOps) lifecycle() *service.MembershipLifecycleService {
@@ -220,6 +234,88 @@ func (o *userOps) scheduleMemberAccountDeletion(c *gin.Context, scope TenantScop
 		Str("user_id", userID).Str("tenant_id", target.id).Str("caller_id", c.GetString(auth.AUTH_USER_ID)).
 		Msg("account closure scheduled by an administrator")
 	c.JSON(http.StatusOK, status)
+}
+
+// eraseRemovedMember has its own guards: memberInScope admits active members
+// only, and this acts on removed ones. The rank check reads the removed row's
+// roles, since erasing is at least as strong as removing.
+func (o *userOps) eraseRemovedMember(c *gin.Context, scope TenantScope, userID string) {
+	if !o.refuseSelf(c, userID, "Use your own Organizations page for your own data") {
+		return
+	}
+	if !o.requireAdminPrivileges(c, "erase a member's data") {
+		return
+	}
+	target, ok := resolve(c, scope)
+	if !ok {
+		return
+	}
+	if target.id == "" {
+		c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("a tenant is required"))
+		return
+	}
+	m, err := o.store.GetSharedUserTenantMembership(c, repository.GetSharedUserTenantMembershipParams{
+		UserID: userID, TenantID: target.id,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found in this tenant"))
+		return
+	}
+	if err != nil {
+		logCtxErr(c, err).Msg("failed to read membership")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if m.Status != service.StatusInactive {
+		c.JSON(http.StatusConflict, core.MemberActionRefusal{Reason: core.MemberStillActive, Message: msgStillActive})
+		return
+	}
+	roles := make([]core.Role, len(m.Roles))
+	for i, r := range m.Roles {
+		roles[i] = core.Role(r)
+	}
+	if err := auth.HasRightsForRoles(c, roles); err != nil {
+		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
+		return
+	}
+	if !o.refuseIfPlatformAdmin(c, userID) {
+		return
+	}
+
+	if err := o.lifecycle().EraseRemovedMember(c.Request.Context(), userID, target.id); err != nil {
+		switch {
+		case errors.Is(err, service.ErrNoMembership):
+			c.JSON(http.StatusNotFound, helpers.ErrorResponse(err))
+		case errors.Is(err, service.ErrMemberNotRemoved):
+			c.JSON(http.StatusConflict, core.MemberActionRefusal{Reason: core.MemberStillActive, Message: msgStillActive})
+		default:
+			logCtxErr(c, err).Msg("member erasure failed")
+			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		}
+		return
+	}
+	// Recorded after the purge, which would otherwise take this row with it.
+	access.RecordPersonalDataAccess(c, access.PersonalDataAccess{
+		TenantID:      target.id,
+		ActorUserID:   c.GetString(auth.AUTH_USER_ID),
+		SubjectUserID: userID,
+		Resource:      erasureResource,
+	})
+	logger := util.GetLoggerFromCtx(c.Request.Context())
+	logger.Warn().
+		Str("user_id", userID).Str("tenant_id", target.id).Str("caller_id", c.GetString(auth.AUTH_USER_ID)).
+		Msg("removed member's data erased by an administrator")
+	c.Status(http.StatusNoContent)
+}
+
+// (POST /admin-api/v1/users/{userid}/erasure)
+func (uh *UserAdminHandler) EraseRemovedMember(c *gin.Context, userid string) {
+	uh.eraseRemovedMember(c, uh.SessionTenant, userid)
+}
+
+// (POST /superadmin-api/v1/tenants/{tenantid}/users/{userid}/erasure)
+func (uh *UserSuperAdminHandler) EraseRemovedMemberFromSuperAdmin(c *gin.Context, tenantId uuid.UUID, userid string) {
+	uh.eraseRemovedMember(c, uh.ManagedTenant(tenantId), userid)
 }
 
 // (GET /admin-api/v1/users/{userid}/export)

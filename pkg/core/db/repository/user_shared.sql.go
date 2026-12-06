@@ -393,6 +393,26 @@ func (q *Queries) DeleteAllUserTenantMemberships(ctx context.Context, userID str
 	return err
 }
 
+const deleteRemovedMembership = `-- name: DeleteRemovedMembership :execrows
+DELETE FROM core_user_tenant_memberships
+WHERE user_id = $1 AND tenant_id = $2 AND status = 'inactive'
+`
+
+type DeleteRemovedMembershipParams struct {
+	UserID   string `json:"user_id"`
+	TenantID string `json:"tenant_id"`
+}
+
+// The end of an erasure: only a removed member's row, so a membership that was
+// reactivated meanwhile is left alone and the count says so.
+func (q *Queries) DeleteRemovedMembership(ctx context.Context, arg DeleteRemovedMembershipParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRemovedMembership, arg.UserID, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSharedUser = `-- name: DeleteSharedUser :one
 DELETE FROM core_users
 WHERE id = $1

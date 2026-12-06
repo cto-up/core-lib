@@ -30,6 +30,7 @@ const (
 	StatusPending  = "pending"
 	StatusActive   = "active"
 	StatusRejected = "rejected"
+	StatusInactive = "inactive"
 
 	// InvitationTTL bounds how long an unanswered invitation stays open. An
 	// invitation that lives forever is a standing grant nobody remembers issuing.

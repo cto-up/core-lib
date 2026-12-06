@@ -1,0 +1,46 @@
+post:
+  summary: Erase a removed member's data in this organization
+  description: >
+    Erases now what this organization holds about a member who was already
+    removed from it: every module's tenant-scoped data (the same erasure the
+    dormancy sweep runs once the return window has passed), then the
+    membership row itself. Nothing outside this organization is touched;
+    erasing the person from the platform is closing the account. Irreversible:
+    the member can no longer be reactivated with their history. The tenant is the one named in the path.
+  operationId: eraseRemovedMemberFromSuperAdmin
+  parameters:
+    - name: tenantid
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: userid
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    "204":
+      description: Erased; the membership no longer exists
+    "403":
+      description: The caller acted on themselves, or on somebody who outranks them
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/ErrorSchema"
+    "404":
+      description: The user has no membership in this tenant
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/ErrorSchema"
+    "409":
+      description: >
+        Refused with `member_still_active` (or `pending`): only a removed
+        member is erased. Remove them first, which also asks about what they
+        own.
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/MemberActionRefusal"

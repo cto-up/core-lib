@@ -857,6 +857,9 @@ type ServerInterface interface {
 	// Close a member's account on their behalf
 	// (POST /admin-api/v1/users/{userid}/deletion)
 	ScheduleMemberAccountDeletion(c *gin.Context, userid string)
+	// Erase a removed member's data in this organization
+	// (POST /admin-api/v1/users/{userid}/erasure)
+	EraseRemovedMember(c *gin.Context, userid string)
 	// Export a member's data on their behalf
 	// (GET /admin-api/v1/users/{userid}/export)
 	ExportMemberData(c *gin.Context, userid string)
@@ -1175,6 +1178,9 @@ type ServerInterface interface {
 	// Close a member's account on their behalf
 	// (POST /superadmin-api/v1/tenants/{tenantid}/users/{userid}/deletion)
 	ScheduleMemberAccountDeletionFromSuperAdmin(c *gin.Context, tenantid openapi_types.UUID, userid string)
+	// Erase a removed member's data in this organization
+	// (POST /superadmin-api/v1/tenants/{tenantid}/users/{userid}/erasure)
+	EraseRemovedMemberFromSuperAdmin(c *gin.Context, tenantid openapi_types.UUID, userid string)
 	// Export a member's data on their behalf
 	// (GET /superadmin-api/v1/tenants/{tenantid}/users/{userid}/export)
 	ExportMemberDataFromSuperAdmin(c *gin.Context, tenantid openapi_types.UUID, userid string)
@@ -1979,6 +1985,30 @@ func (siw *ServerInterfaceWrapper) ScheduleMemberAccountDeletion(c *gin.Context)
 	}
 
 	siw.Handler.ScheduleMemberAccountDeletion(c, userid)
+}
+
+// EraseRemovedMember operation middleware
+func (siw *ServerInterfaceWrapper) EraseRemovedMember(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "userid" -------------
+	var userid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userid", c.Param("userid"), &userid, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userid: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.EraseRemovedMember(c, userid)
 }
 
 // ExportMemberData operation middleware
@@ -4577,6 +4607,39 @@ func (siw *ServerInterfaceWrapper) ScheduleMemberAccountDeletionFromSuperAdmin(c
 	siw.Handler.ScheduleMemberAccountDeletionFromSuperAdmin(c, tenantid, userid)
 }
 
+// EraseRemovedMemberFromSuperAdmin operation middleware
+func (siw *ServerInterfaceWrapper) EraseRemovedMemberFromSuperAdmin(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "tenantid" -------------
+	var tenantid openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenantid", c.Param("tenantid"), &tenantid, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tenantid: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "userid" -------------
+	var userid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userid", c.Param("userid"), &userid, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userid: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.EraseRemovedMemberFromSuperAdmin(c, tenantid, userid)
+}
+
 // ExportMemberDataFromSuperAdmin operation middleware
 func (siw *ServerInterfaceWrapper) ExportMemberDataFromSuperAdmin(c *gin.Context) {
 
@@ -5004,6 +5067,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/admin-api/v1/pending-deletions", wrapper.ListPendingDeletions)
 	router.GET(options.BaseURL+"/admin-api/v1/personal-data-access", wrapper.ListPersonalDataAccess)
 	router.POST(options.BaseURL+"/admin-api/v1/users/:userid/deletion", wrapper.ScheduleMemberAccountDeletion)
+	router.POST(options.BaseURL+"/admin-api/v1/users/:userid/erasure", wrapper.EraseRemovedMember)
 	router.GET(options.BaseURL+"/admin-api/v1/users/:userid/export", wrapper.ExportMemberData)
 	router.POST(options.BaseURL+"/admin-api/v1/users/:userid/leave", wrapper.LeaveTenantForMember)
 	router.GET(options.BaseURL+"/admin-api/v1/users/:userid/leave-preview", wrapper.GetMemberLeavePreview)
@@ -5110,6 +5174,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid", wrapper.GetUserByIDFromSuperAdmin)
 	router.PUT(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid", wrapper.UpdateUserFromSuperAdmin)
 	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/deletion", wrapper.ScheduleMemberAccountDeletionFromSuperAdmin)
+	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/erasure", wrapper.EraseRemovedMemberFromSuperAdmin)
 	router.GET(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/export", wrapper.ExportMemberDataFromSuperAdmin)
 	router.DELETE(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/hard-delete", wrapper.HardDeleteUserFromSuperAdmin)
 	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/leave", wrapper.LeaveTenantForMemberFromSuperAdmin)

@@ -112,6 +112,7 @@ const (
 const (
 	DeletionAlreadyScheduled MemberActionRefusalReason = "deletion_already_scheduled"
 	MemberOfOtherTenants     MemberActionRefusalReason = "member_of_other_tenants"
+	MemberStillActive        MemberActionRefusalReason = "member_still_active"
 )
 
 // Defines values for PendingDeletionStage.

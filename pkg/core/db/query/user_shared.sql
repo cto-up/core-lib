@@ -684,3 +684,9 @@ WHERE (u.deletion_scheduled_at IS NOT NULL OR u.inactivity_warned_at IS NOT NULL
 ORDER BY deletes_on ASC, u.id
 LIMIT @row_limit
 OFFSET @row_offset;
+
+-- name: DeleteRemovedMembership :execrows
+-- The end of an erasure: only a removed member's row, so a membership that was
+-- reactivated meanwhile is left alone and the count says so.
+DELETE FROM core_user_tenant_memberships
+WHERE user_id = $1 AND tenant_id = $2 AND status = 'inactive';

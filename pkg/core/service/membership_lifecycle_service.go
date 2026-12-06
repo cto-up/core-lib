@@ -15,6 +15,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -43,6 +44,8 @@ var (
 	ErrDecisionsOutstanding = errors.New("an impact requires a decision")
 	ErrDeletionScheduled    = errors.New("a deletion is already scheduled")
 	ErrConfirmEmailMismatch = errors.New("confirmEmail does not match the caller")
+	ErrNoMembership         = errors.New("no membership of this tenant")
+	ErrMemberNotRemoved     = errors.New("only a removed member can be erased")
 	ErrRejoinTooSoon        = errors.New("rejoining is rate limited")
 )
 
@@ -544,6 +547,46 @@ func (s *MembershipLifecycleService) PurgeDormantData(ctx context.Context, userI
 	return s.store.MarkDormantDataPurged(ctx, repository.MarkDormantDataPurgedParams{
 		UserID: userID, TenantID: tenantID,
 	})
+}
+
+// EraseRemovedMember is the dormancy purge without the wait, then the row: a
+// removed member's tenant-scoped data goes now, and so does the membership.
+// Data first, so a failing contributor leaves the row for a retry rather than
+// orphaned data the sweep can no longer find.
+func (s *MembershipLifecycleService) EraseRemovedMember(ctx context.Context, userID, tenantID string) error {
+	m, err := s.store.GetSharedUserTenantMembership(ctx, repository.GetSharedUserTenantMembershipParams{
+		UserID: userID, TenantID: tenantID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoMembership
+	}
+	if err != nil {
+		return err
+	}
+	if m.Status != StatusInactive {
+		return ErrMemberNotRemoved
+	}
+	if s.authProvider == nil {
+		return errors.New("a membership cannot be erased without an identity provider")
+	}
+	if err := s.PurgeDormantData(ctx, userID, tenantID); err != nil {
+		return err
+	}
+	// Removal took the claim already; a leftover one would let the person into
+	// a tenant that no longer has a membership for them.
+	if err := s.authProvider.GetAuthClient().RemoveTenantMembershipClaim(ctx, userID, tenantID); err != nil {
+		return err
+	}
+	n, err := s.store.DeleteRemovedMembership(ctx, repository.DeleteRemovedMembershipParams{
+		UserID: userID, TenantID: tenantID,
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrMemberNotRemoved
+	}
+	return nil
 }
 
 // PurgeDueDormantData runs the dormancy side of the sweep. Without it the
