@@ -463,7 +463,7 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 		err = uh.userService.AddUserToTenant(c, baseAuthClient, tenantID.(string), existingUser.Id, []core.Role{core.USER}, "")
 		if err != nil {
 			logger.Err(err).Msg("Failed to add existing user to tenant")
-			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+			c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 			return
 		}
 		mailErr := sendTenantAddedEmail(c, welcomeURL, req.Email, tenantID.(string), tenant.Name)
@@ -789,7 +789,7 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 		err = uh.userService.AddUserToTenant(c, baseAuthClient, tenantID.(string), globalUser.Id, []core.Role{core.USER}, "")
 		if err != nil {
 			logger.Err(err).Str("email", string(req.Email)).Msg("Failed to add user to tenant during identification")
-			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+			c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 			return
 		}
 	}
@@ -920,7 +920,7 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 			Str("user_id", token.UID).
 			Str("tenant_id", tenantID).
 			Msg("Social sign-in: failed to attach user to tenant")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 

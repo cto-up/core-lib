@@ -374,7 +374,7 @@ func (o *userOps) addUserMembership(c *gin.Context, scope TenantScope, userID st
 	}
 	if err := o.userService.AddUserToTenant(c, client, target.id, userID, roles, byUserID); err != nil {
 		logger.Err(err).Msg("Failed to add user to tenant")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 

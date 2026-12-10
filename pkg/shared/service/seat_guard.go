@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
@@ -40,7 +42,12 @@ func CheckSeatGuard(ctx context.Context, tenantID string, roles []core.Role) err
 	return checkSeatGuard(ctx, tenantID, roles)
 }
 
-// checkSeatGuard runs the registered guard, if any.
+// ErrSeatRefused marks a membership the seat guard refused: the tenant has no
+// seat left. Handlers answer it with 402, something an admin acts on, never 500.
+var ErrSeatRefused = errors.New("seat refused")
+
+// checkSeatGuard runs the registered guard, if any. A refusal wraps both
+// ErrSeatRefused and the guard's own error.
 func checkSeatGuard(ctx context.Context, tenantID string, roles []core.Role) error {
 	seatGuardMu.RLock()
 	g := seatGuard
@@ -48,5 +55,8 @@ func checkSeatGuard(ctx context.Context, tenantID string, roles []core.Role) err
 	if g == nil {
 		return nil
 	}
-	return g(ctx, tenantID, roles)
+	if err := g(ctx, tenantID, roles); err != nil {
+		return fmt.Errorf("%w: %w", ErrSeatRefused, err)
+	}
+	return nil
 }

@@ -22,8 +22,12 @@ func TestSeatGuardRefusalPropagates(t *testing.T) {
 	RegisterSeatGuard(func(context.Context, string, []core.Role) error { return want })
 	defer RegisterSeatGuard(nil)
 
-	if err := checkSeatGuard(context.Background(), "t1", []core.Role{core.USER}); !errors.Is(err, want) {
+	err := checkSeatGuard(context.Background(), "t1", []core.Role{core.USER})
+	if !errors.Is(err, want) {
 		t.Fatalf("guard refusal must reach the caller, got %v", err)
+	}
+	if !errors.Is(err, ErrSeatRefused) {
+		t.Fatalf("a refusal must be marked ErrSeatRefused so handlers answer 402, got %v", err)
 	}
 }
 

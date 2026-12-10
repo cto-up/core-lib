@@ -11,6 +11,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/core/service"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -46,6 +47,8 @@ func membershipErrorStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, service.ErrInvitationExpired):
 		return http.StatusGone
+	case errors.Is(err, sharedservice.ErrSeatRefused):
+		return http.StatusPaymentRequired
 	default:
 		return http.StatusInternalServerError
 	}
