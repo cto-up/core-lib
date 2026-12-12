@@ -35,11 +35,10 @@ services:
       - intranet
     extra_hosts:
       - "host.docker.internal:host-gateway"
-  mailslurper:
-    image: oryd/mailslurper:latest-smtps
+  mailpit:
+    image: axllent/mailpit:v1.35.0
     ports:
-      - '4436:4436'
-      - '4437:4437'
+      - '127.0.0.1:8025:8025' # inbox
     networks:
       - intranet
 
