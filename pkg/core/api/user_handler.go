@@ -3,10 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/cto-up/core-lib/pkg/shared/auth"
@@ -258,68 +256,22 @@ func timeZoneError(ctx *gin.Context, err error) {
 }
 
 func (s *UserHandler) UploadProfilePicture(c *gin.Context) {
-	logger := util.GetLoggerFromCtx(c.Request.Context())
-
-	// Get the file from the request
-	file, err := c.FormFile("file")
+	userID := c.GetString(auth.AUTH_USER_ID)
+	if userID == "" {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, helpers.ErrorStringResponse("Not authenticated"))
+		return
+	}
+	data, err := readPictureField(c, "file", "PNG", "JPEG", "WebP")
 	if err != nil {
-		logger.Err(err).Msg("Failed to get file from request")
-		c.AbortWithStatus(http.StatusBadRequest)
+		refusePicture(c, err)
 		return
 	}
-
-	// Save the file to a temporary location
-	tmpFile, err := os.CreateTemp("", file.Filename)
-	if err != nil {
-		logger.Err(err).Msg("Failed to create temporary file")
-		c.AbortWithStatus(http.StatusInternalServerError)
+	if err := s.fileService.SaveFile(c, data, getProfilePictureFilePath(userID)); err != nil {
+		logger := util.GetLoggerFromCtx(c.Request.Context())
+		logger.Err(err).Msg("Failed to save the profile picture")
+		c.AbortWithStatusJSON(http.StatusInternalServerError, helpers.ErrorStringResponse("Unable to save the file"))
 		return
 	}
-	defer func() {
-		tmpFile.Close()
-		err = os.Remove(tmpFile.Name())
-		if err != nil {
-			logger.Error().Msg(err.Error())
-		}
-	}()
-
-	// Retrieve file information
-	//extension := filepath.Ext(file.Filename)
-	// Generate random file name for the new uploaded file so it doesn't override the old file with same name
-	//newFileName := uuid.New().String() + extension
-	userId, exist := c.Get(auth.AUTH_USER_ID)
-	if !exist {
-		if err != nil {
-			logger.Err(err).Msg("User not authenticated")
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-	}
-	newFilePath := getProfilePictureFilePath(userId)
-
-	fileContent, err := file.Open()
-	if err != nil {
-		logger.Err(err).Msg("Failed to open file")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-	byteContainer, err := io.ReadAll(fileContent) // you may want to handle the error
-	if err != nil {
-		logger.Err(err).Msg("Failed to read file content")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
-	// The file is received, so let's save it
-	if err := s.fileService.SaveFile(c, byteContainer, newFilePath); err != nil {
-		logger.Err(err).Msg("Failed to save file")
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-			"message": "Unable to save the file",
-		})
-		return
-	}
-
-	// File saved successfully. Return proper result
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Your file has been successfully uploaded.",
 	})

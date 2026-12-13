@@ -1,21 +1,24 @@
 package core
 
 import (
-	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/cto-up/core-lib/api/helpers"
 	api "github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 )
 
-// maxTenantPictureBytes caps one uploaded tenant picture.
-const maxTenantPictureBytes = 5 << 20
+// maxPictureBytes caps one uploaded picture, a tenant's or a person's.
+const maxPictureBytes = 5 << 20
 
 // multipartSlack covers the multipart boundaries and part headers around the
 // picture, so a picture just under the cap is not refused for its envelope.
@@ -36,11 +39,14 @@ func (p tenantPicture) path(tenantID string) string {
 }
 
 var (
-	errPictureNotWebP  = errors.New("only WebP images are accepted")
 	errPictureTooLarge = errors.New("the picture exceeds 5 MB")
-	errPictureMissing  = errors.New(`the form has no "picture" file`)
 	errNoTenant        = errors.New("the request names no tenant")
 )
+
+// badPictureError is an upload that holds no picture of an accepted type.
+type badPictureError string
+
+func (e badPictureError) Error() string { return string(e) }
 
 // (POST /api/v1/tenant/pictures/logo)
 func (s *TenantHandler) UploadTenantLogo(c *gin.Context) {
@@ -96,17 +102,9 @@ func (s *TenantHandler) storeTenantPicture(c *gin.Context, p tenantPicture) {
 		return
 	}
 
-	data, err := readPictureField(c)
-	switch {
-	case errors.Is(err, errPictureTooLarge):
-		c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, helpers.ErrorStringResponse(err.Error()))
-		return
-	case errors.Is(err, errPictureMissing), errors.Is(err, errPictureNotWebP):
-		c.AbortWithStatusJSON(http.StatusBadRequest, helpers.ErrorStringResponse(err.Error()))
-		return
-	case err != nil:
-		logger.Err(err).Str("picture", string(p)).Msg("reading the uploaded tenant picture failed")
-		c.AbortWithStatusJSON(http.StatusInternalServerError, helpers.ErrorStringResponse("the picture could not be read"))
+	data, err := readPictureField(c, "picture", "WebP")
+	if err != nil {
+		refusePicture(c, err)
 		return
 	}
 
@@ -118,20 +116,39 @@ func (s *TenantHandler) storeTenantPicture(c *gin.Context, p tenantPicture) {
 	c.Status(http.StatusNoContent)
 }
 
-// readPictureField returns the "picture" part's bytes once they are known to
-// be a WebP image within maxTenantPictureBytes. The body is capped before the
-// form is parsed, so an oversized upload is cut off rather than spooled.
-func readPictureField(c *gin.Context) ([]byte, error) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxTenantPictureBytes+multipartSlack)
-	header, err := c.FormFile("picture")
+// refusePicture answers the error of readPictureField.
+func refusePicture(c *gin.Context, err error) {
+	var bad badPictureError
+	switch {
+	case errors.Is(err, errPictureTooLarge):
+		c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
+			"code": inputlimit.CodeRequestTooLarge, "limit": maxPictureBytes, "message": err.Error(),
+		})
+	case errors.As(err, &bad):
+		c.AbortWithStatusJSON(http.StatusBadRequest, helpers.ErrorStringResponse(err.Error()))
+	default:
+		logger := util.GetLoggerFromCtx(c.Request.Context())
+		logger.Err(err).Msg("reading the uploaded picture failed")
+		c.AbortWithStatusJSON(http.StatusInternalServerError, helpers.ErrorStringResponse("the picture could not be read"))
+	}
+}
+
+var pictureTypes = map[string]string{"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WebP"}
+
+// readPictureField returns the bytes of the form's file once they are known to
+// be a picture of an accepted type within maxPictureBytes. The body is capped
+// before the form is parsed, so an oversized upload is cut off, not spooled.
+func readPictureField(c *gin.Context, field string, accepted ...string) ([]byte, error) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxPictureBytes+multipartSlack)
+	header, err := c.FormFile(field)
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			return nil, errPictureTooLarge
 		}
-		return nil, errPictureMissing
+		return nil, badPictureError(fmt.Sprintf("the form has no %q file", field))
 	}
-	if header.Size > maxTenantPictureBytes {
+	if header.Size > maxPictureBytes {
 		return nil, errPictureTooLarge
 	}
 	f, err := header.Open()
@@ -140,22 +157,12 @@ func readPictureField(c *gin.Context) ([]byte, error) {
 	}
 	defer f.Close()
 
-	data, err := io.ReadAll(io.LimitReader(f, maxTenantPictureBytes+1))
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxTenantPictureBytes {
-		return nil, errPictureTooLarge
-	}
-	if !isWebP(data) {
-		return nil, errPictureNotWebP
+	if !slices.Contains(accepted, pictureTypes[http.DetectContentType(data)]) {
+		return nil, badPictureError(fmt.Sprintf("only %s images are accepted", strings.Join(accepted, ", ")))
 	}
 	return data, nil
-}
-
-// isWebP checks the RIFF container header: "RIFF", a 4-byte size, "WEBP".
-func isWebP(data []byte) bool {
-	return len(data) >= 12 &&
-		bytes.Equal(data[0:4], []byte("RIFF")) &&
-		bytes.Equal(data[8:12], []byte("WEBP"))
 }

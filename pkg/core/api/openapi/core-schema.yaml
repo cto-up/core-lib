@@ -1183,7 +1183,7 @@ components:
     TenantPictureStored:
       description: The picture was stored and replaces the previous one.
     TenantPictureRejected:
-      description: No picture field, no tenant on the request, or the bytes are not a WebP image.
+      description: No picture field, no tenant on the request, or the bytes are not a picture of an accepted type.
       content:
         application/json:
           schema:
