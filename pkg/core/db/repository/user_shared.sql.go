@@ -2067,28 +2067,28 @@ const updateSharedUserByTenant = `-- name: UpdateSharedUserByTenant :one
 WITH updated_user AS (
     UPDATE core_users 
     SET 
-        roles = $2::VARCHAR[],
         profile = jsonb_set(
             profile, 
             '{name}', 
-            to_jsonb($3::text), 
+            to_jsonb($2::text), 
             true
         )
     WHERE core_users.id = $1
         AND EXISTS (
             SELECT 1 FROM core_user_tenant_memberships
             WHERE user_id = $1 
-                AND core_user_tenant_memberships.tenant_id = $4
+                AND core_user_tenant_memberships.tenant_id = $3
                 AND status = 'active'
         )
     RETURNING id
 ),
 updated_membership AS (
     UPDATE core_user_tenant_memberships
-    SET roles = $5::TEXT[],
+    SET roles = $4::TEXT[],
         updated_at = NOW()
     WHERE user_id = $1 
-        AND tenant_id = $4
+        AND tenant_id = $3
+        AND status = 'active'
     RETURNING user_id
 )
 SELECT COALESCE(updated_user.id, updated_membership.user_id) as id
@@ -2098,16 +2098,15 @@ FULL OUTER JOIN updated_membership ON updated_user.id = updated_membership.user_
 
 type UpdateSharedUserByTenantParams struct {
 	ID          string   `json:"id"`
-	Roles       []string `json:"roles"`
 	Name        string   `json:"name"`
 	TenantID    string   `json:"tenant_id"`
 	TenantRoles []string `json:"tenant_roles"`
 }
 
+// Only an active member; platform roles (core_users.roles) are not a tenant's.
 func (q *Queries) UpdateSharedUserByTenant(ctx context.Context, arg UpdateSharedUserByTenantParams) (string, error) {
 	row := q.db.QueryRow(ctx, updateSharedUserByTenant,
 		arg.ID,
-		arg.Roles,
 		arg.Name,
 		arg.TenantID,
 		arg.TenantRoles,

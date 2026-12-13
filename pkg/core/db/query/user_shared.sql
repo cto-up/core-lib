@@ -192,10 +192,10 @@ RETURNING id;
 
 
 -- name: UpdateSharedUserByTenant :one
+-- Only an active member; platform roles (core_users.roles) are not a tenant's.
 WITH updated_user AS (
     UPDATE core_users 
     SET 
-        roles = sqlc.arg(roles)::VARCHAR[],
         profile = jsonb_set(
             profile, 
             '{name}', 
@@ -217,6 +217,7 @@ updated_membership AS (
         updated_at = NOW()
     WHERE user_id = $1 
         AND tenant_id = sqlc.arg(tenant_id)
+        AND status = 'active'
     RETURNING user_id
 )
 SELECT COALESCE(updated_user.id, updated_membership.user_id) as id

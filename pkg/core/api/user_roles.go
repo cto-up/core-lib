@@ -66,11 +66,25 @@ func (o *userOps) unassignRole(c *gin.Context, scope TenantScope, userID string,
 	c.Status(http.StatusNoContent)
 }
 
+// updateUserStatus turns the whole account off or on, in every tenant.
 func (o *userOps) updateUserStatus(c *gin.Context, scope TenantScope, userID string) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 
+	if !o.refuseSelf(c, userID, "You cannot change the status of your own account") {
+		return
+	}
+	if !o.requireAdminPrivileges(c, "change the status of an account") {
+		return
+	}
 	target, ok := resolve(c, scope)
 	if !ok {
+		return
+	}
+	if target.id == "" {
+		if !o.refuseIfPlatformAdmin(c, userID) {
+			return
+		}
+	} else if !o.mayActOnMember(c, target.id, userID, true) {
 		return
 	}
 

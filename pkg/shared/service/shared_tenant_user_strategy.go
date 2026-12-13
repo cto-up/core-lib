@@ -74,28 +74,24 @@ func (g *TenantUserStrategy) CreateUser(c context.Context, authClient auth.AuthC
 }
 
 func (g *TenantUserStrategy) UpdateUser(c context.Context, authClient auth.AuthClient, qtx *repository.Queries, req core.UpdateUserJSONRequestBody) error {
-	claims := map[string]interface{}{}
-	// For tenant-scoped users, add tenant_memberships to metadata_public which includes tenant_id and assigned roles
-	claims["tenant_memberships"] = map[string]interface{}{
-		"tenant_id": g.tenantID,
-		"roles":     req.Roles,
-	}
-	err := authClient.SetCustomUserClaims(c, req.Id, claims)
-	if err != nil {
-		return err
-	}
-	_, err = qtx.UpdateSharedUserByTenant(c,
+	roles := convertToRoles(req.Roles)
+	// The row first: the claim is what gives access, so only a member gets it.
+	_, err := qtx.UpdateSharedUserByTenant(c,
 		repository.UpdateSharedUserByTenantParams{
 			ID:          req.Id,
 			Name:        req.Name,
-			TenantRoles: convertToRoles(req.Roles),
+			TenantRoles: roles,
 			TenantID:    g.tenantID,
 		})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotTenantMember
+	}
 	if err != nil {
 		return err
 	}
-	return err
+	return authClient.SetCustomUserClaims(c, req.Id, TenantMembershipClaims(g.tenantID, roles))
 }
+
 func (g *TenantUserStrategy) UpdateSharedProfile(ctx context.Context, store *db.Store, userID string, req subentity.UserProfile) error {
 	_, err := store.UpdateSharedProfile(ctx, repository.UpdateSharedProfileParams{
 		ID:      userID,

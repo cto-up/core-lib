@@ -134,7 +134,7 @@ func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {
 			return
 		}
 		logger.Err(err).Msg("Failed to update user")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)

@@ -253,6 +253,8 @@ func mergeRoleStrings(existing, additions []string) []string {
 }
 
 func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string, req core.UpdateUserJSONRequestBody) error {
+	// The account is the one in the address, never the one the body names.
+	req.Id = userId
 	if tenantId != "" {
 		if err := validateTenantScopedRoles(req.Roles); err != nil {
 			return err
