@@ -17,6 +17,7 @@ const (
 	CodeTextTooLong     = "text_too_long"
 	CodeTooManyItems    = "too_many_items"
 	CodeInvalidText     = "invalid_text"
+	CodeInvalidFormat   = "invalid_format"
 	CodeRequestTooLarge = "request_too_large"
 )
 
@@ -44,6 +45,17 @@ type TooManyItemsError struct {
 func (e TooManyItemsError) Error() string {
 	return fmt.Sprintf("%s has %s items; the limit is %s. Nothing was saved. %s",
 		e.Field, Thousands(e.Size), Thousands(e.Limit), orDefault(e.Advice, "Send fewer."))
+}
+
+// InvalidFormatError is a text that breaks its field's rule.
+type InvalidFormatError struct {
+	Field string
+	// Rule completes the sentence, as in "must be a valid address".
+	Rule string
+}
+
+func (e InvalidFormatError) Error() string {
+	return fmt.Sprintf("%s %s. Nothing was saved.", e.Field, e.Rule)
 }
 
 // ErrInvalidText is a text Postgres cannot store: it holds a NUL.
@@ -99,11 +111,14 @@ func NoHidden(texts ...string) error {
 func Code(err error) string {
 	var long TextTooLongError
 	var many TooManyItemsError
+	var format InvalidFormatError
 	switch {
 	case errors.As(err, &long):
 		return CodeTextTooLong
 	case errors.As(err, &many):
 		return CodeTooManyItems
+	case errors.As(err, &format):
+		return CodeInvalidFormat
 	case IsInvalidText(err):
 		return CodeInvalidText
 	}

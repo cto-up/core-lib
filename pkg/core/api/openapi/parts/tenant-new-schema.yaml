@@ -7,8 +7,11 @@ required:
 properties:
   name:
     type: string
+    maxLength: 128
   subdomain:
     type: string
+    maxLength: 44
+    pattern: '^[a-z0-9-]+$'
   allow_password_sign_up:
     type: boolean
     description: Auth Provider setting to Allow password sign up (can skip)

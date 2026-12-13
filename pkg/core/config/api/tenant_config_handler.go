@@ -46,6 +46,9 @@ func (exh *TenantConfigHandler) AddTenantConfig(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, "Need to be authenticated")
 		return
 	}
+	if helpers.AbortIfRefused(c, checkConfig(req.Name, req.Value)) {
+		return
+	}
 	tenantConfig, err := exh.store.CreateTenantConfig(c,
 		repository.CreateTenantConfigParams{
 			UserID:   userID.(string),
@@ -76,6 +79,9 @@ func (exh *TenantConfigHandler) UpdateTenantConfig(c *gin.Context, id uuid.UUID)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Err(err).Msg("Failed to bind JSON")
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+	if helpers.AbortIfRefused(c, checkConfig(req.Name, req.Value)) {
 		return
 	}
 	_, err := exh.store.UpdateTenantConfig(c,

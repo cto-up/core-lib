@@ -36,3 +36,9 @@ func TestInvalidText(t *testing.T) {
 	assert.Equal(t, CodeInvalidText, Code(&pgconn.PgError{Code: "22P05"}))
 	assert.Empty(t, Code(errors.New("other")))
 }
+
+func TestInvalidFormat(t *testing.T) {
+	err := InvalidFormatError{Field: "email", Rule: "must be a valid address"}
+	assert.EqualError(t, err, "email must be a valid address. Nothing was saved.")
+	assert.Equal(t, CodeInvalidFormat, Code(fmt.Errorf("service.Create: %w", err)))
+}

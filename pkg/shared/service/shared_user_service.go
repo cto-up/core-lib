@@ -11,7 +11,6 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
-	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/repository/subentity"
 	sqlservice "github.com/cto-up/core-lib/pkg/shared/sql"
 	"github.com/cto-up/core-lib/pkg/shared/util"
@@ -112,7 +111,10 @@ func (uh *SharedUserService) CreateUser(c context.Context, authClient auth.AuthC
 	}
 
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
-	if err := inputlimit.NoHidden(req.Email, req.Name); err != nil {
+	if err := CheckEmail(req.Email); err != nil {
+		return user, err
+	}
+	if err := checkPersonName(req.Name, ""); err != nil {
 		return user, err
 	}
 
@@ -256,6 +258,18 @@ func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClie
 			return err
 		}
 	}
+	current, err := uh.store.GetSharedUserByID(c, req.Id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if req.Email != "" && req.Email != current.Email.String {
+		if err := CheckEmail(req.Email); err != nil {
+			return err
+		}
+	}
+	if err := checkPersonName(req.Name, current.Profile.Name); err != nil {
+		return err
+	}
 
 	tx, err := uh.store.ConnPool.Begin(c)
 	if err != nil {
@@ -276,9 +290,14 @@ func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClie
 }
 
 func (uh *SharedUserService) UpdateUserProfileInDatabase(ctx context.Context, tenantId string, userID string, req subentity.UserProfile) error {
-	strategy := uh.getStrategy(tenantId)
-	err := strategy.UpdateSharedProfile(ctx, uh.store, userID, req)
-	return err
+	current, err := uh.store.GetSharedUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err := CheckProfile(req, current.Profile); err != nil {
+		return err
+	}
+	return uh.getStrategy(tenantId).UpdateSharedProfile(ctx, uh.store, userID, req)
 }
 
 func (uh *SharedUserService) DeleteUser(c *gin.Context, authClient auth.AuthClient, userId string) error {

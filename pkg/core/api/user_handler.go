@@ -195,6 +195,9 @@ func (s *UserHandler) UpdateMeProfile(ctx *gin.Context) {
 	req.TimeZone, req.TimeZoneAutomatic = "", nil
 
 	err := s.userService.UpdateUserProfileInDatabase(ctx, tenantID, authUserID.(string), req)
+	if helpers.AbortIfRefused(ctx, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Msg("Error updating user profile in database")
 		ctx.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
@@ -303,6 +306,9 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		return
 	}
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if helpers.AbortIfRefused(c, access.CheckEmail(req.Email)) {
+		return
+	}
 	if !uh.guardPublicMail(c, req.Proof, req.Email, false) {
 		return
 	}
@@ -408,10 +414,12 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 		return
 	}
 	profile := signupProfile(req)
-	if helpers.AbortIfRefused(c, access.CheckProfile(profile)) {
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if helpers.AbortIfRefused(c, access.CheckEmail(email)) ||
+		helpers.AbortIfRefused(c, access.CheckProfile(profile, subentity.UserProfile{})) {
 		return
 	}
-	if !uh.guardPublicMail(c, req.Proof, strings.ToLower(strings.TrimSpace(string(req.Email))), true) {
+	if !uh.guardPublicMail(c, req.Proof, email, true) {
 		return
 	}
 	welcomeURL, err := getWelcomeEmailURL(c, tenant.Subdomain)
@@ -439,7 +447,7 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 			// send an email to the real owner so a confused/legit user gets a
 			// helpful nudge (sign in or reset password).
 			// A throttled one is answered as if it had left.
-			allowed, mailErr := claimPublicEmailSend(c, uh.store, publicEmailSignup, tenantID.(string), strings.ToLower(strings.TrimSpace(req.Email)))
+			allowed, mailErr := claimPublicEmailSend(c, uh.store, publicEmailSignup, tenantID.(string), email)
 			if allowed {
 				mailErr = sendAlreadyRegisteredEmail(c, baseAuthClient, welcomeURL, req.Email, tenant.Name)
 			} else if mailErr == nil {
@@ -698,6 +706,9 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": "Signup not allowed"})
 		return
 	}
+	if helpers.AbortIfRefused(c, access.CheckEmail(string(req.Email))) {
+		return
+	}
 	if !uh.guardPublicMail(c, req.Proof, string(req.Email), true) {
 		return
 	}
@@ -738,7 +749,7 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 	if err != nil {
 		newUserReq := core.NewUser{
 			Email: string(req.Email),
-			Name:  string(req.Email), // Default name to email
+			Name:  access.FitPersonName(string(req.Email)), // Default name to email
 			Roles: []core.Role{core.USER},
 		}
 		user, err := uh.userService.CreateUser(c, baseAuthClient, tenantID.(string), newUserReq, nil)
@@ -887,7 +898,7 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 		if _, createErr := uh.store.CreateSharedUser(c, repository.CreateSharedUserParams{
 			ID:      token.UID,
 			Email:   email,
-			Profile: subentity.UserProfile{Name: name},
+			Profile: subentity.UserProfile{Name: access.FitPersonName(name)},
 		}); createErr != nil {
 			logger.Err(createErr).Str("user_id", token.UID).Msg("Social sign-in: failed to create user row")
 			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(createErr))

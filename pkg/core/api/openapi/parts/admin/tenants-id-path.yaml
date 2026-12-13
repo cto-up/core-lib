@@ -41,6 +41,8 @@ put:
         application/json:
           schema:
             $ref: "../../core-schema.yaml#/components/schemas/Tenant"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"
 delete:
   description: deletes a single tenant based on the ID supplied
   operationId: deleteTenant

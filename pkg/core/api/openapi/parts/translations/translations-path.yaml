@@ -85,3 +85,5 @@ post:
       description: Unauthorized
     "403":
       description: Forbidden
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

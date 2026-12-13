@@ -4,5 +4,7 @@ required:
 properties:
   name:
     type: string
+    maxLength: 50
   value:
     type: string
+    maxLength: 255

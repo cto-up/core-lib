@@ -497,7 +497,7 @@ type Identify struct {
 
 // InputRefusal defines model for InputRefusal.
 type InputRefusal struct {
-	// Code text_too_long, too_many_items, invalid_text or request_too_large
+	// Code text_too_long, too_many_items, invalid_text, invalid_format or request_too_large
 	Code  string  `json:"code"`
 	Field *string `json:"field,omitempty"`
 

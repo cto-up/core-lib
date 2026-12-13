@@ -68,3 +68,5 @@ post:
         application/json:
           schema:
             $ref: "./config-schema.yaml"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

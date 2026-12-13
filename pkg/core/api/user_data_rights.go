@@ -172,6 +172,9 @@ func (o *userOps) leaveTenantForMember(c *gin.Context, scope TenantScope, userID
 
 	lifecycle := o.lifecycle()
 	if _, err := lifecycle.Leave(c.Request.Context(), userID, target.id, req); err != nil {
+		if helpers.AbortIfRefused(c, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, service.ErrNoActiveMembership):
 			c.JSON(http.StatusNotFound, helpers.ErrorResponse(err))
@@ -220,6 +223,9 @@ func (o *userOps) scheduleMemberAccountDeletion(c *gin.Context, scope TenantScop
 	}
 
 	status, err := o.lifecycle().ScheduleDeletionByAdmin(c.Request.Context(), userID, closure)
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrDeletionScheduled) {
 			c.JSON(http.StatusConflict, core.MemberActionRefusal{Reason: core.DeletionAlreadyScheduled, Message: msgScheduled})

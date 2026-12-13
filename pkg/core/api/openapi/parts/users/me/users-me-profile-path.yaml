@@ -27,3 +27,5 @@ put:
         application/json:
           schema:
             $ref: "../user-profile-schema.yaml"
+    "422":
+      $ref: "../../../core-schema.yaml#/components/responses/InputRefused"

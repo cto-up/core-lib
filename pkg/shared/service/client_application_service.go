@@ -13,6 +13,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/access"
 	"github.com/cto-up/core-lib/pkg/shared/activity"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -34,6 +35,23 @@ const (
 	TokenAuditUpdated  = "UPDATED"
 )
 
+const (
+	maxAppNameChars        = 100
+	maxAppDescriptionChars = 500
+	maxRevokeReasonChars   = 500
+)
+
+// checkNameAndDescription is the rule of a client application and of a token.
+func checkNameAndDescription(name, description string, current repository.CoreClientApplication) error {
+	if err := inputlimit.NoHidden(name, description); err != nil {
+		return err
+	}
+	if err := inputlimit.TextEdit("name", name, current.Name, maxAppNameChars); err != nil {
+		return err
+	}
+	return inputlimit.TextEdit("description", description, current.Description.String, maxAppDescriptionChars)
+}
+
 // ClientApplicationService handles client applications and API tokens
 type ClientApplicationService struct {
 	store *db.Store
@@ -49,6 +67,9 @@ func NewClientApplicationService(store *db.Store) *ClientApplicationService {
 // CreateClientApplication creates a new client application
 func (s *ClientApplicationService) CreateClientApplication(ctx context.Context, tenantID string, name, description, createdBy string) (repository.CoreClientApplication, error) {
 	logger := util.GetLoggerFromCtx(ctx)
+	if err := checkNameAndDescription(name, description, repository.CoreClientApplication{}); err != nil {
+		return repository.CoreClientApplication{}, err
+	}
 	// Tenant ID can be null for super admin (global) applications
 	var tenantIDParam *string
 	if tenantID != "" {
@@ -143,6 +164,14 @@ func (s *ClientApplicationService) UpdateClientApplication(ctx context.Context, 
 		tenantIDParam = &tenantID
 	}
 
+	current, err := s.GetClientApplicationByID(ctx, id, tenantID)
+	if err != nil {
+		return repository.CoreClientApplication{}, err
+	}
+	if err := checkNameAndDescription(name, description, current); err != nil {
+		return repository.CoreClientApplication{}, err
+	}
+
 	app, err := s.store.UpdateClientApplication(ctx, repository.UpdateClientApplicationParams{
 		ID:          id,
 		Name:        name,
@@ -235,6 +264,9 @@ func (s *ClientApplicationService) CreateAPIToken(ctx *gin.Context, clientApplic
 	tenantID string, name, description string, expiresInDays int, createdBy string, scopes []string) (string, repository.CoreApiToken, error) {
 
 	logger := util.GetLoggerFromCtx(ctx)
+	if err := checkNameAndDescription(name, description, repository.CoreClientApplication{}); err != nil {
+		return "", repository.CoreApiToken{}, err
+	}
 
 	var tenantIDParam *string
 	if tenantID != "" {
@@ -383,6 +415,12 @@ func (s *ClientApplicationService) ListAPITokens(ctx context.Context, clientAppl
 // RevokeAPIToken revokes an API token
 func (s *ClientApplicationService) RevokeAPIToken(ctx *gin.Context, id uuid.UUID, tenantID, reason, revokedBy string) (repository.CoreApiToken, error) {
 	logger := util.GetLoggerFromCtx(ctx)
+	if err := inputlimit.NoHidden(reason); err != nil {
+		return repository.CoreApiToken{}, err
+	}
+	if err := inputlimit.Text("reason", reason, maxRevokeReasonChars); err != nil {
+		return repository.CoreApiToken{}, err
+	}
 
 	var tenantIDParam *string
 	if tenantID != "" {

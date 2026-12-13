@@ -6,6 +6,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,31 @@ import (
 	"github.com/cto-up/core-lib/api/helpers"
 	api "github.com/cto-up/core-lib/api/openapi/core"
 )
+
+const (
+	maxTranslationChars = 180
+	maxLanguageChars    = 10
+)
+
+func checkTranslation(t api.NewTranslation) error {
+	if err := inputlimit.NoHidden(t.EntityType, t.Field, t.Language); err != nil {
+		return err
+	}
+	if err := inputlimit.Text("field", t.Field, maxTranslationChars); err != nil {
+		return err
+	}
+	if err := inputlimit.Text("language", t.Language, maxLanguageChars); err != nil {
+		return err
+	}
+	return checkTranslationValue(t.Value)
+}
+
+func checkTranslationValue(value string) error {
+	if err := inputlimit.NoHidden(value); err != nil {
+		return err
+	}
+	return inputlimit.Text("value", value, maxTranslationChars)
+}
 
 // CreateTranslation implements core.ServerInterface.
 func (h *TranslationHandler) CreateTranslation(c *gin.Context) {
@@ -33,6 +59,10 @@ func (h *TranslationHandler) CreateTranslation(c *gin.Context) {
 	var request api.CreateTranslationJSONRequestBody
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+
+	if helpers.AbortIfRefused(c, checkTranslation(api.NewTranslation(request))) {
 		return
 	}
 
@@ -200,6 +230,10 @@ func (h *TranslationHandler) UpdateTranslation(c *gin.Context, id types.UUID) {
 	if err := c.ShouldBindJSON(&request); err != nil {
 		logger.Err(err).Msg("Error binding JSON")
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+
+	if helpers.AbortIfRefused(c, checkTranslationValue(request.Value)) {
 		return
 	}
 

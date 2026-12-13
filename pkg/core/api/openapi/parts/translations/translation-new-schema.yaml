@@ -17,6 +17,7 @@ properties:
     maxLength: 10
   field:
     type: string
-    maxLength: 255
+    maxLength: 180
   value:
     type: string
+    maxLength: 180

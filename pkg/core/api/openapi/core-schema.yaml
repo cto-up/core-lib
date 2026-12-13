@@ -347,14 +347,19 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
         email:
           type: string
+          maxLength: 254
         phoneNumber:
           type: string
+          maxLength: 30
         function:
           type: string
+          maxLength: 100
         company:
           type: string
+          maxLength: 100
         proof:
           type: string
           description: The solved check against bots (GET /public-api/v1/auth/challenge).
@@ -367,8 +372,10 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
         email:
           type: string
+          maxLength: 254
         roles:
           type: array
           items:
@@ -525,8 +532,10 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
         description:
           type: string
+          maxLength: 500
         active:
           type: boolean
         lastUsed:
@@ -562,8 +571,10 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
         description:
           type: string
+          maxLength: 500
         expiresAt:
           type: string
           format: date-time
@@ -649,6 +660,7 @@ components:
       properties:
         reason:
           type: string
+          maxLength: 500
     PersonalDataAccess:
       type: object
       required:
@@ -1137,7 +1149,7 @@ components:
       properties:
         code:
           type: string
-          description: text_too_long, too_many_items, invalid_text or request_too_large
+          description: text_too_long, too_many_items, invalid_text, invalid_format or request_too_large
         message:
           type: string
         field:
@@ -1218,7 +1230,7 @@ components:
           schema:
             $ref: "#/components/schemas/TenantPictureProblem"
     InputRefused:
-      description: A text or a list is over its limit, or a text holds a hidden character. Nothing was saved.
+      description: A text or a list is over its limit, or a text holds a hidden character or breaks its rule. Nothing was saved.
       content:
         application/json:
           schema:

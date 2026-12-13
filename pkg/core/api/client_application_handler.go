@@ -291,6 +291,9 @@ func (h *ClientApplicationHandler) CreateClientApplication(c *gin.Context) {
 		userID.(string),
 	)
 
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Str("userID", userID.(string)).Str("name", req.Name).Msg("Failed to create client application")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
@@ -371,6 +374,9 @@ func (h *ClientApplicationHandler) UpdateClientApplication(c *gin.Context, id uu
 		app.Active, // Keep current active status
 	)
 
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Str("userID", userID.(string)).Str("appID", id.String()).Msg("Failed to update client application")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
@@ -542,6 +548,9 @@ func (h *ClientApplicationHandler) CreateAPIToken(c *gin.Context, id uuid.UUID) 
 		scopes,
 	)
 
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Str("userID", userID.(string)).Str("appID", id.String()).Msg("Failed to create API token")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
@@ -666,6 +675,9 @@ func (h *ClientApplicationHandler) RevokeAPIToken(c *gin.Context, id uuid.UUID, 
 
 	// Revoke token (scoped to the caller's tenant; empty for global)
 	revokedToken, err := h.clientAppService.RevokeAPIToken(c, tokenId, c.GetString(auth.AUTH_TENANT_ID_KEY), reason, userID.(string))
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Str("userID", userID.(string)).Str("tokenID", tokenId.String()).Msg("Failed to revoke API token")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))

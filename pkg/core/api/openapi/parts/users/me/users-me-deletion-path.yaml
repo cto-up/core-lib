@@ -79,6 +79,8 @@ post:
         application/json:
           schema:
             $ref: "../../../core-schema.yaml#/components/schemas/ErrorSchema"
+    "422":
+      $ref: "../../../core-schema.yaml#/components/responses/InputRefused"
 delete:
   summary: Cancel a scheduled account deletion
   description: >

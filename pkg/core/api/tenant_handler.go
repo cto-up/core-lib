@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 
 	"github.com/cto-up/core-lib/api/helpers"
 	"github.com/cto-up/core-lib/api/openapi/core"
@@ -11,6 +12,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 	fileservice "github.com/cto-up/core-lib/pkg/shared/fileservice"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	"github.com/cto-up/core-lib/pkg/shared/repository/subentity"
 	"github.com/cto-up/core-lib/pkg/shared/service"
@@ -86,6 +88,35 @@ func (exh *TenantHandler) GetPublicTenant(c *gin.Context) {
 	})
 }
 
+const (
+	maxTenantNameChars = 128
+	// The tenant id is the subdomain and 20 more characters, in a column of 64.
+	maxSubdomainChars = 44
+)
+
+var validSubdomain = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// checkTenant refuses a name or a subdomain over its rule; one current already
+// has may stay.
+func checkTenant(name, subdomain string, current repository.CoreTenant) error {
+	if err := inputlimit.NoHidden(name, subdomain); err != nil {
+		return err
+	}
+	if err := inputlimit.TextEdit("name", name, current.Name, maxTenantNameChars); err != nil {
+		return err
+	}
+	if subdomain == current.Subdomain && subdomain != "" {
+		return nil
+	}
+	if err := inputlimit.Text("subdomain", subdomain, maxSubdomainChars); err != nil {
+		return err
+	}
+	if !validSubdomain.MatchString(subdomain) {
+		return inputlimit.InvalidFormatError{Field: "subdomain", Rule: "must be 1 to 44 characters among a-z, 0-9 and -"}
+	}
+	return nil
+}
+
 // AddTenant implements api.ServerInterface.
 func (exh *TenantHandler) AddTenant(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
@@ -93,6 +124,10 @@ func (exh *TenantHandler) AddTenant(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Err(err).Msg("Failed to bind request body")
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+
+	if helpers.AbortIfRefused(c, checkTenant(req.Name, req.Subdomain, repository.CoreTenant{})) {
 		return
 	}
 
@@ -244,18 +279,22 @@ func (exh *TenantHandler) UpdateTenant(c *gin.Context, id uuid.UUID) {
 		c.JSON(http.StatusForbidden, "Not allowed to manage this tenant")
 		return
 	}
-	_, err = tenantManager.UpdateTenant(c, req.TenantId, tenantConfig)
-	if err != nil {
-		logger.Err(err).Msg("Failed to update tenant in auth provider")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-		return
-	}
 
-	// Fetch existing tenant once for field-level permission checks and fallback values
+	// Fetched once for the limits, field-level permission checks and fallback values
 	existing, err := exh.store.GetTenantByID(c, id)
 	if err != nil {
 		logger.Err(err).Msg("Failed to get existing tenant for update")
 		c.JSON(http.StatusNotFound, helpers.ErrorResponse(err))
+		return
+	}
+	if helpers.AbortIfRefused(c, checkTenant(req.Name, req.Subdomain, existing)) {
+		return
+	}
+
+	_, err = tenantManager.UpdateTenant(c, req.TenantId, tenantConfig)
+	if err != nil {
+		logger.Err(err).Msg("Failed to update tenant in auth provider")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return
 	}
 
