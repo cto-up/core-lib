@@ -19,6 +19,9 @@ import (
 
 // CreateTranslation implements core.ServerInterface.
 func (h *TranslationHandler) CreateTranslation(c *gin.Context) {
+	if !auth.CanEditTenantSettings(c) {
+		return
+	}
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 	tenantID, exists := c.Get(auth.AUTH_TENANT_ID_KEY)
 	if !exists {
@@ -52,6 +55,9 @@ func (h *TranslationHandler) CreateTranslation(c *gin.Context) {
 
 // DeleteTranslation implements core.ServerInterface.
 func (h *TranslationHandler) DeleteTranslation(c *gin.Context, id types.UUID) {
+	if !auth.CanEditTenantSettings(c) {
+		return
+	}
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 	tenantID, exists := c.Get(auth.AUTH_TENANT_ID_KEY)
 	if !exists {
@@ -179,6 +185,9 @@ func (h *TranslationHandler) ListTranslations(c *gin.Context, params api.ListTra
 
 // UpdateTranslation implements core.ServerInterface.
 func (h *TranslationHandler) UpdateTranslation(c *gin.Context, id types.UUID) {
+	if !auth.CanEditTenantSettings(c) {
+		return
+	}
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 	tenantID, exists := c.Get(auth.AUTH_TENANT_ID_KEY)
 	if !exists {

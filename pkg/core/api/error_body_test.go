@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/cto-up/core-lib/pkg/shared/auth"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,7 +28,10 @@ func errorBody(t *testing.T, handler gin.HandlerFunc) (int, map[string]string) {
 }
 
 func TestATenantlessContextSaysWhyItFailed(t *testing.T) {
-	code, body := errorBody(t, (&TenantHandler{}).UpdateTenantProfile)
+	code, body := errorBody(t, func(c *gin.Context) {
+		c.Set(auth.AUTH_CLAIMS, map[string]interface{}{"CUSTOMER_ADMIN": true})
+		(&TenantHandler{}).UpdateTenantProfile(c)
+	})
 	if code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", code)
 	}

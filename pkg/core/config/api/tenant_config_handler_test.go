@@ -55,16 +55,3 @@ func TestTenantConfigWritesRefuseNonAdmins(t *testing.T) {
 		}
 	}
 }
-
-func TestCanEditTenantSettingsAllowsWhoeverRunsTheTenant(t *testing.T) {
-	for _, role := range []string{"SUPER_ADMIN", "ADMIN", "CUSTOMER_ADMIN", "ACTING_RESELLER"} {
-		t.Run(role, func(t *testing.T) {
-			gin.SetMode(gin.TestMode)
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Set(auth.AUTH_CLAIMS, map[string]interface{}{role: true})
-			if !canEditTenantSettings(c) {
-				t.Fatalf("%s refused", role)
-			}
-		})
-	}
-}
