@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	_ "gocloud.dev/blob/memblob"
 
+	coreapi "github.com/cto-up/core-lib/pkg/core/api"
 	"github.com/cto-up/core-lib/pkg/shared/config"
 )
 
@@ -111,6 +112,13 @@ func TestABodyOverItsRoutesLimitIsRefusedBeforeTheHandler(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("core's own uploads exist and answer for themselves", func(t *testing.T) {
+		for route := range coreapi.UploadRoutes() {
+			path := strings.TrimPrefix(route, "POST ")
+			require.NotContains(t, []int{http.StatusNotFound, http.StatusRequestEntityTooLarge}, send(sc.Router, path, 2<<20, true).Code, route)
+		}
+	})
 
 	t.Run("a form header changes nothing", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/public-api/v1/sign-up", strings.NewReader(strings.Repeat("a", 2<<20)))

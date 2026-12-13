@@ -495,6 +495,20 @@ type Identify struct {
 	ReturnTo *string `json:"returnTo,omitempty"`
 }
 
+// InputRefusal defines model for InputRefusal.
+type InputRefusal struct {
+	// Code text_too_long, too_many_items, invalid_text or request_too_large
+	Code  string  `json:"code"`
+	Field *string `json:"field,omitempty"`
+
+	// Limit In characters or items; in bytes for request_too_large.
+	Limit   *int   `json:"limit,omitempty"`
+	Message string `json:"message"`
+
+	// Size What was sent, in characters or items.
+	Size *int `json:"size,omitempty"`
+}
+
 // LeaveDecision One answer to an impact the preview reported with severity `decision`.
 type LeaveDecision struct {
 	Action LeaveDecisionAction `json:"action"`
@@ -1308,11 +1322,17 @@ type UserProfileSchema struct {
 	Title             *string `json:"title,omitempty"`
 }
 
+// InputRefused defines model for InputRefused.
+type InputRefused = InputRefusal
+
 // InternalServerError defines model for InternalServerError.
 type InternalServerError struct {
 	Error   *string `json:"error,omitempty"`
 	Message *string `json:"message,omitempty"`
 }
+
+// RequestTooLarge defines model for RequestTooLarge.
+type RequestTooLarge = InputRefusal
 
 // TenantPictureForbidden Why a tenant picture request was refused.
 type TenantPictureForbidden = TenantPictureProblem

@@ -50,6 +50,7 @@ type BodyLimits struct {
 // exemption for forms would be bypassed with one header.
 type bodyLimiter struct {
 	BodyLimits
+	coreUploads map[string]bool
 	// appModule tells the app's own routes from a library's.
 	appModule string
 }
@@ -61,12 +62,7 @@ func newBodyLimiter(limits BodyLimits) (*bodyLimiter, error) {
 	if limits.Public == 0 {
 		limits.Public = limits.Default
 	}
-	uploads := coreapi.UploadRoutes()
-	for route, limit := range limits.Uploads {
-		uploads[route] = limit
-	}
-	limits.Uploads = uploads
-	l := &bodyLimiter{BodyLimits: limits}
+	l := &bodyLimiter{BodyLimits: limits, coreUploads: coreapi.UploadRoutes()}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		l.appModule = info.Main.Path
 	}
@@ -96,7 +92,11 @@ func (l *bodyLimiter) handle(c *gin.Context) {
 	if c.Request.Body == nil || c.Request.Body == http.NoBody {
 		return
 	}
-	limit, upload := l.Uploads[c.Request.Method+" "+c.FullPath()]
+	route := c.Request.Method + " " + c.FullPath()
+	if l.coreUploads[route] {
+		return
+	}
+	limit, upload := l.Uploads[route]
 	cut := limit + uploadEnvelope
 	if !upload {
 		limit = l.limitOf(c.Request.Method, c.FullPath(), c.HandlerName())

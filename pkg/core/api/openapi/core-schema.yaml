@@ -1131,6 +1131,23 @@ components:
     Translation:
       $ref: "./parts/translations/translation-schema.yaml"
 
+    InputRefusal:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: text_too_long, too_many_items, invalid_text or request_too_large
+        message:
+          type: string
+        field:
+          type: string
+        size:
+          type: integer
+          description: What was sent, in characters or items.
+        limit:
+          type: integer
+          description: In characters or items; in bytes for request_too_large.
   responses:
     UnauthorizedError:
       description: Unauthorized - authentication required
@@ -1200,3 +1217,15 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/TenantPictureProblem"
+    InputRefused:
+      description: A text or a list is over its limit, or a text holds a hidden character. Nothing was saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InputRefusal"
+    RequestTooLarge:
+      description: The request is larger than its route takes. Nothing was saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InputRefusal"
