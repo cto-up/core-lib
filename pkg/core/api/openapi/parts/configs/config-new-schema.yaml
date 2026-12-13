@@ -7,4 +7,3 @@ properties:
     maxLength: 50
   value:
     type: string
-    maxLength: 255

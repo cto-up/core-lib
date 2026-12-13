@@ -23,8 +23,8 @@ func TestASettingOverItsLimitIsRefusedBeforeTheDatabase(t *testing.T) {
 		"update global": func(c *gin.Context) { global.UpdateGlobalConfig(c, uuid.New()) },
 	} {
 		for body, want := range map[string]string{
-			`{"name":"` + strings.Repeat("é", 51) + `"}`:              `"field":"name","limit":50,`,
-			`{"name":"n","value":"` + strings.Repeat("é", 256) + `"}`: `"field":"value","limit":255,`,
+			`{"name":"` + strings.Repeat("é", 51) + `"}`: `"field":"name","limit":50,`,
+			`{"name":"n","value":"a\u0000b"}`:            `"code":"invalid_text"`,
 		} {
 			t.Run(name, func(t *testing.T) {
 				w := httptest.NewRecorder()
@@ -42,7 +42,7 @@ func TestASettingOverItsLimitIsRefusedBeforeTheDatabase(t *testing.T) {
 }
 
 func TestASettingAtItsLimitIsAccepted(t *testing.T) {
-	value := strings.Repeat("é", 255)
+	value := strings.Repeat("é", 100_000) // the column is TEXT
 	require.NoError(t, checkConfig(strings.Repeat("é", 50), &value))
 	require.NoError(t, checkConfig("n", nil))
 }
