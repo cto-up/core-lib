@@ -22,11 +22,20 @@ type signupEmailClaimer interface {
 	ClaimSignupEmailSend(ctx context.Context, arg repository.ClaimSignupEmailSendParams) (string, error)
 }
 
-// claimSignupEmailSend reports whether a sign-up email may go to this address
-// from this tenant now. Each tenant counts its own sends, so signing up on a
-// second tenant is never swallowed by the first one's cooldown.
-func claimSignupEmailSend(ctx context.Context, q signupEmailClaimer, tenantID, email string) (bool, error) {
-	sum := sha256.Sum256([]byte(tenantID + "\x00" + email))
+// publicEmail is a kind of email anyone can have sent to an address they type.
+// Each kind has its own allowance, so a sign-up does not use up a reset.
+type publicEmail string
+
+const (
+	publicEmailSignup        publicEmail = "sign-up"
+	publicEmailPasswordReset publicEmail = "password-reset"
+)
+
+// claimPublicEmailSend reports whether an email of this kind may go to this
+// address from this tenant now. Each tenant counts its own sends, so signing
+// up on a second tenant is never swallowed by the first one's cooldown.
+func claimPublicEmailSend(ctx context.Context, q signupEmailClaimer, kind publicEmail, tenantID, email string) (bool, error) {
+	sum := sha256.Sum256([]byte(string(kind) + "\x00" + tenantID + "\x00" + email))
 	_, err := q.ClaimSignupEmailSend(ctx, repository.ClaimSignupEmailSendParams{
 		EmailHash:       hex.EncodeToString(sum[:]),
 		WindowSeconds:   signupEmailWindowSeconds,

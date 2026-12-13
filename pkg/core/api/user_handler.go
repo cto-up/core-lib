@@ -283,6 +283,10 @@ func (s *UserHandler) GetProfilePicture(c *gin.Context, userId string, params co
 	s.fileService.GetFile(c, filePath)
 }
 
+// passwordResetSent answers a known, an unknown and a throttled address alike,
+// so the form never tells whether an account exists.
+var passwordResetSent = gin.H{"message": "Password reset email sent"}
+
 func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 	subdomain, ok := requestSubdomain(c)
@@ -316,6 +320,18 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		return
 	}
 
+	allowed, err := claimPublicEmailSend(c, uh.store, publicEmailPasswordReset, c.GetString(auth.AUTH_TENANT_ID_KEY), req.Email)
+	if err != nil {
+		logger.Err(err).Msg("Failed to check the password reset throttle")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if !allowed {
+		logger.Warn().Msg("Password reset email throttled")
+		c.JSON(http.StatusOK, passwordResetSent)
+		return
+	}
+
 	err = resetPasswordRequest(c, baseAuthClient, url, req.Email)
 	if errors.Is(err, mailer.ErrSuppressed) || errors.Is(err, mailer.ErrSenderStopped) {
 		// The answer an unknown address gets.
@@ -326,7 +342,7 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Password reset email sent"})
+	c.JSON(http.StatusOK, passwordResetSent)
 }
 
 // signupAuthClient is the auth client of the request's tenant; either lookup
@@ -422,7 +438,13 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 			// Case 3: already a member. Don't leak this via the response, but
 			// send an email to the real owner so a confused/legit user gets a
 			// helpful nudge (sign in or reset password).
-			mailErr := sendAlreadyRegisteredEmail(c, baseAuthClient, welcomeURL, req.Email, tenant.Name)
+			// A throttled one is answered as if it had left.
+			allowed, mailErr := claimPublicEmailSend(c, uh.store, publicEmailSignup, tenantID.(string), strings.ToLower(strings.TrimSpace(req.Email)))
+			if allowed {
+				mailErr = sendAlreadyRegisteredEmail(c, baseAuthClient, welcomeURL, req.Email, tenant.Name)
+			} else if mailErr == nil {
+				logger.Warn().Msg("Already-registered email throttled")
+			}
 			if mailErr != nil {
 				logger.Err(mailErr).Msg("Failed to send already-registered email")
 			}
@@ -699,7 +721,7 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 	// Only the mail is throttled, and only once the account it points at
 	// exists: a step that fails must not use up the slot of the retry.
 	mayEmail := func() bool {
-		allowed, err := claimSignupEmailSend(c, uh.store, tenantID.(string), string(req.Email))
+		allowed, err := claimPublicEmailSend(c, uh.store, publicEmailSignup, tenantID.(string), string(req.Email))
 		if err != nil {
 			logger.Err(err).Msg("Failed to check the sign-up email throttle")
 			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
