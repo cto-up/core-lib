@@ -151,19 +151,39 @@ func TestSignup_AFailedWelcomeMailStillCompletesTheSignUp(t *testing.T) {
 	users := &signupUsersWithCallback{signupUsers: &signupUsers{}}
 	uh := &UserHandler{store: store, authProvider: signupProvider{client: &signupMailer{}}, userService: users, mailGuard: openGuard{}}
 
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/public-api/v1/signup",
-		strings.NewReader(`{"email":"new@example.com","name":"New"}`))
-	c.Request.Header.Set("Content-Type", "application/json")
-	c.Request.Header.Set("Origin", "http://mailfail.ctoup.localhost:5173")
-	c.Request.Host = "mailfail.ctoup.localhost:5173"
-	c.Set(auth.AUTH_TENANT_ID_KEY, "mailfail")
-	uh.Signup(c)
+	w := signup(uh, "mailfail", `{"email":"new@example.com","name":"New"}`)
 
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.Equal(t, 1, users.signedUp, "the signed-up callback must run even when the mail fails")
 	require.Contains(t, w.Body.String(), `"email_sent":false`)
 	require.Contains(t, w.Body.String(), `"email_error":"no mail in tests"`)
+}
+
+func signup(uh *UserHandler, tenantID, body string) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/public-api/v1/sign-up", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.Header.Set("Origin", "http://"+tenantID+".ctoup.localhost:5173")
+	c.Request.Host = tenantID + ".ctoup.localhost:5173"
+	c.Set(auth.AUTH_TENANT_ID_KEY, tenantID)
+	uh.Signup(c)
+	return w
+}
+
+// office#823. Postgres refuses a NUL in the profile: it was only found after
+// the identity existed.
+func TestSignup_AHiddenCharacterIsRefusedBeforeAnyAccount(t *testing.T) {
+	store := testutils.NewTestStore(t)
+	signupTenant(t, store, "hidden")
+	users := &signupUsersWithCallback{signupUsers: &signupUsers{}}
+	uh := &UserHandler{store: store, authProvider: signupProvider{client: &signupMailer{}}, userService: users, mailGuard: openGuard{}}
+
+	for _, field := range []string{"name", "company", "function", "phoneNumber"} {
+		w := signup(uh, "hidden", `{"email":"new@example.com","`+field+`":"a\u0000b"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, w.Code, field)
+		require.Contains(t, w.Body.String(), `"code":"invalid_text"`, field)
+	}
+	require.Zero(t, users.creates)
 }

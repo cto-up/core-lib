@@ -346,6 +346,21 @@ func (uh *UserHandler) signupAuthClient(c *gin.Context) (auth.AuthClient, bool) 
 	return client, true
 }
 
+// signupProfile is what the sign-up form says of the person.
+func signupProfile(req core.NewSignUp) subentity.UserProfile {
+	profile := subentity.UserProfile{Name: req.Name}
+	if req.PhoneNumber != nil {
+		profile.PhoneNumber = *req.PhoneNumber
+	}
+	if req.Function != nil {
+		profile.Function = *req.Function
+	}
+	if req.Company != nil {
+		profile.Company = *req.Company
+	}
+	return profile
+}
+
 func (uh *UserHandler) Signup(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 
@@ -374,6 +389,10 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 	if err := c.BindJSON(&req); err != nil {
 		logger.Err(err).Msg("Failed to bind JSON")
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	profile := signupProfile(req)
+	if helpers.AbortIfRefused(c, access.CheckProfile(profile)) {
 		return
 	}
 	if !uh.guardPublicMail(c, req.Proof, strings.ToLower(strings.TrimSpace(string(req.Email))), true) {
@@ -440,16 +459,6 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 	}
 	// Update profile with extra signup fields (phoneNumber, function, company)
 	if req.PhoneNumber != nil || req.Function != nil || req.Company != nil {
-		profile := user.Profile
-		if req.PhoneNumber != nil {
-			profile.PhoneNumber = *req.PhoneNumber
-		}
-		if req.Function != nil {
-			profile.Function = *req.Function
-		}
-		if req.Company != nil {
-			profile.Company = *req.Company
-		}
 		if updateErr := uh.userService.UpdateUserProfileInDatabase(c, tenantID.(string), user.ID, profile); updateErr != nil {
 			logger.Err(updateErr).Msg("Failed to update profile with signup fields")
 		}
