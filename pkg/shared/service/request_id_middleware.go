@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"regexp"
 	"time"
 
 	"github.com/cto-up/core-lib/pkg/shared/util"
@@ -25,6 +26,10 @@ var infraPaths = map[string]bool{
 	"/healthz": true,
 }
 
+// validRequestID is a caller's id worth keeping: it goes on every log line, and
+// in the 64 characters of the activity log. Any other is replaced.
+var validRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
 // RequestIDMiddleware is a Gin middleware to add a unique request ID to each request.
 // It also creates a request-scoped zerolog instance and emits the application
 // access log once the request has been handled.
@@ -40,7 +45,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 		}
 
 		requestID := c.GetHeader("X-Request-ID")
-		if requestID == "" {
+		if !validRequestID.MatchString(requestID) {
 			requestID = uuid.New().String()
 		}
 
