@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/cto-up/core-lib/api/helpers"
@@ -49,6 +50,9 @@ func (exh *TenantConfigHandler) AddTenantConfig(c *gin.Context) {
 	if helpers.AbortIfRefused(c, checkConfig(req.Name, req.Value)) {
 		return
 	}
+	if helpers.AbortIfRefused(c, checkCap(c, req.Name, req.Value, func() (string, error) { return "", nil })) {
+		return
+	}
 	tenantConfig, err := exh.store.CreateTenantConfig(c,
 		repository.CreateTenantConfigParams{
 			UserID:   userID.(string),
@@ -84,6 +88,14 @@ func (exh *TenantConfigHandler) UpdateTenantConfig(c *gin.Context, id uuid.UUID)
 	if helpers.AbortIfRefused(c, checkConfig(req.Name, req.Value)) {
 		return
 	}
+	if err := checkCap(c, req.Name, req.Value, func() (string, error) { return exh.storedValue(c, tenantID.(string), id, req.Name) }); err != nil {
+		if helpers.AbortIfRefused(c, err) {
+			return
+		}
+		logger.Err(err).Msg("Error reading the tenant config to update")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
 	_, err := exh.store.UpdateTenantConfig(c,
 		repository.UpdateTenantConfigParams{
 			ID:       id,
@@ -97,6 +109,16 @@ func (exh *TenantConfigHandler) UpdateTenantConfig(c *gin.Context, id uuid.UUID)
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// storedValue is the value of the setting id, "" when it is not there or holds
+// another setting than name.
+func (exh *TenantConfigHandler) storedValue(c *gin.Context, tenantID string, id uuid.UUID, name string) (string, error) {
+	row, err := exh.store.GetTenantConfigByID(c, repository.GetTenantConfigByIDParams{ID: id, TenantID: tenantID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.Name != name) {
+		return "", nil
+	}
+	return row.Value.String, err
 }
 
 // DeleteTenantConfig implements openapi.ServerInterface.
