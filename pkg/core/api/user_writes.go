@@ -128,7 +128,7 @@ func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {
 	}
 	if err := o.userService.UpdateUser(c, client, target.id, userID, req); err != nil {
 		logger.Err(err).Msg("Failed to update user")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -179,7 +179,7 @@ func (o *userOps) deleteUser(c *gin.Context, scope TenantScope, userID string) {
 			return
 		}
 		logger.Err(err).Msg("Failed to delete user")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -267,7 +267,7 @@ func (o *userOps) removeUserFromTenant(c *gin.Context, scope TenantScope, userID
 	}
 	if err := o.userService.RemoveUserFromTenant(c, client, target.id, userID); err != nil {
 		logger.Err(err).Msg("Failed to remove user from tenant")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)

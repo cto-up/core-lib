@@ -70,8 +70,10 @@ SELECT
 FROM core_users u
 INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
 WHERE utm.tenant_id = sqlc.arg(tenant_id)
+    AND (u.kind = 'person' OR utm.status = 'active')
     AND (
         email ILIKE sqlc.narg('search_prefix')::text || '%'
+        OR (u.kind = 'agent' AND u.profile->>'name' ILIKE sqlc.narg('search_prefix')::text || '%')
         OR sqlc.narg('search_prefix') IS NULL
     )
 ORDER BY u.created_at
@@ -348,7 +350,8 @@ SELECT
     profile,
     roles,
     created_at,
-    last_seen_at
+    last_seen_at,
+    kind
 FROM core_users
 WHERE
     email ILIKE sqlc.narg('search_prefix')::text || '%'
@@ -614,6 +617,7 @@ WHERE id = $1;
 -- since it cannot be warned and is therefore never deleted for inactivity.
 SELECT * FROM core_users
 WHERE inactivity_warned_at IS NULL
+  AND kind = 'person'
   AND deletion_scheduled_at IS NULL
   AND email IS NOT NULL AND email <> ''
   AND NOT (COALESCE(roles, '{}') @> ARRAY['SUPER_ADMIN']::varchar[])
@@ -626,6 +630,7 @@ LIMIT @row_limit;
 SELECT * FROM core_users
 WHERE inactivity_warned_at IS NOT NULL
   AND inactivity_warned_at <= @warned_before::timestamptz
+  AND kind = 'person'
   AND deletion_scheduled_at IS NULL
   AND NOT (COALESCE(roles, '{}') @> ARRAY['SUPER_ADMIN']::varchar[])
   AND COALESCE(last_seen_at, GREATEST(created_at, @tracked_since::timestamptz)) < @cutoff::timestamptz

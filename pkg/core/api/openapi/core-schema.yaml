@@ -379,6 +379,40 @@ components:
     Role:
       type: string
       enum: [USER, ADMIN, CUSTOMER_ADMIN, SUPER_ADMIN]
+    AgentUser:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    NewAgentUser:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    AgentUserProblem:
+      type: object
+      required: [message]
+      properties:
+        code:
+          type: string
+          description: text_too_long or too_many_items
+        message:
+          type: string
+        field:
+          type: string
+        size:
+          type: integer
+        limit:
+          type: integer
     User:
       type: object
       required:
@@ -406,6 +440,12 @@ components:
         created_at:
           type: string
           format: date-time
+        kind:
+          type: string
+          enum: [person, agent]
+          description: >-
+            "agent" is an AI agent added by an administrator: it has no email,
+            cannot sign in, and acts only through the keys made for it.
         membership_status:
           type: string
           description: Membership status (active, inactive, etc.)

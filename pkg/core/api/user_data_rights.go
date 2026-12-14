@@ -73,6 +73,9 @@ func (o *userOps) memberInScope(c *gin.Context, scope TenantScope, userID string
 	if !o.refuseIfTargetOutranks(c, target.id, userID) {
 		return scoped{}, false
 	}
+	if !o.refuseIfAgentUser(c, userID) {
+		return scoped{}, false
+	}
 	if !o.refuseIfPlatformAdmin(c, userID) {
 		return scoped{}, false
 	}
@@ -93,6 +96,20 @@ func (o *userOps) memberInScope(c *gin.Context, scope TenantScope, userID string
 		}
 	}
 	return target, true
+}
+
+// refuseIfAgentUser reports whether to continue: an agent user has no personal
+// data to export, and goes through its own route.
+func (o *userOps) refuseIfAgentUser(c *gin.Context, userID string) bool {
+	err := access.RefuseAgentUser(c, o.store, userID)
+	if err == nil {
+		return true
+	}
+	if !errors.Is(err, access.ErrAgentUser) {
+		logCtxErr(c, err).Msg("failed to read the member's kind")
+	}
+	c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
+	return false
 }
 
 // refuseIfPlatformAdmin reports whether to continue. Tenant roles say nothing
@@ -276,6 +293,9 @@ func (o *userOps) eraseRemovedMember(c *gin.Context, scope TenantScope, userID s
 	}
 	if err := auth.HasRightsForRoles(c, roles); err != nil {
 		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
+		return
+	}
+	if !o.refuseIfAgentUser(c, userID) {
 		return
 	}
 	if !o.refuseIfPlatformAdmin(c, userID) {

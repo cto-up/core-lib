@@ -87,7 +87,7 @@ func (o *userOps) updateUserStatus(c *gin.Context, scope TenantScope, userID str
 	}
 	if err := o.userService.UpdateUserStatus(c, client, target.id, userID, string(req.Name), req.Value); err != nil {
 		logger.Err(err).Msg("Failed to update user status")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -115,7 +115,7 @@ func (o *userOps) reactivateUser(c *gin.Context, scope TenantScope, userID strin
 		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
 	case err != nil:
 		logger.Err(err).Msg("Failed to reactivate user membership")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 	default:
 		c.Status(http.StatusNoContent)
 	}

@@ -104,6 +104,7 @@ func (uh *BaseUserService) GetUserByID(c context.Context, id string) (core.User,
 		},
 		Roles:     convertToRoleDTOs(dbUser.Roles),
 		CreatedAt: &dbUser.CreatedAt,
+		Kind:      userKind(dbUser.Kind),
 	}
 
 	return user, err

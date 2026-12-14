@@ -47,6 +47,8 @@ func membershipErrorStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, service.ErrInvitationExpired):
 		return http.StatusGone
+	case errors.Is(err, sharedservice.ErrAgentUser):
+		return http.StatusBadRequest
 	case errors.Is(err, sharedservice.ErrSeatRefused):
 		return http.StatusPaymentRequired
 	default:

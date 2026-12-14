@@ -1,0 +1,42 @@
+get:
+  description: The agent users of the organization, oldest first.
+  operationId: listAgentUsers
+  responses:
+    "200":
+      description: agent users
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: "../../core-schema.yaml#/components/schemas/AgentUser"
+    "403":
+      description: the caller does not administer this organization
+post:
+  description: >
+    Adds an agent user: an active member with the role USER, without email,
+    sign-in, invitation or seat. At most 50 per organization.
+  operationId: createAgentUser
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: "../../core-schema.yaml#/components/schemas/NewAgentUser"
+  responses:
+    "201":
+      description: the agent user
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/AgentUser"
+    "400":
+      description: no name, or no organization on this host
+    "403":
+      description: the caller does not administer this organization
+    "422":
+      description: the name is too long, or the organization has its 50 agent users
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/AgentUserProblem"

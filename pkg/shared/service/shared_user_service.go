@@ -236,6 +236,9 @@ func mergeRoleStrings(existing, additions []string) []string {
 }
 
 func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string, req core.UpdateUserJSONRequestBody) error {
+	if err := RefuseAgentUser(c, uh.store, req.Id); err != nil {
+		return err
+	}
 	if tenantId != "" {
 		if err := validateTenantScopedRoles(req.Roles); err != nil {
 			return err
@@ -302,6 +305,9 @@ func (uh *SharedUserService) DeleteUser(c *gin.Context, authClient auth.AuthClie
 }
 
 func (uh *SharedUserService) RemoveUserFromTenant(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string) error {
+	if err := RefuseAgentUser(c, uh.store, userId); err != nil {
+		return err
+	}
 	logger := util.GetLoggerFromCtx(c)
 	tx, err := uh.store.ConnPool.Begin(c)
 	if err != nil {
@@ -346,6 +352,9 @@ var ErrMayNotGrantRoles = errors.New("may not grant this member's roles")
 // active AND the claim back on the identity. The claim is what grants access,
 // so flipping the row alone shows "Active" to someone who still cannot sign in.
 func (uh *SharedUserService) ReactivateUserInTenant(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string) error {
+	if err := RefuseAgentUser(c, uh.store, userId); err != nil {
+		return err
+	}
 	return pgx.BeginFunc(c, uh.store.ConnPool, func(tx pgx.Tx) error {
 		m, err := uh.store.Queries.WithTx(tx).ReactivateUserMembership(c, repository.ReactivateUserMembershipParams{
 			UserID: userId, TenantID: tenantId,
@@ -395,6 +404,11 @@ func (uh *SharedUserService) GetFullUserByID(c *gin.Context, authClient auth.Aut
 		Email:     coreUser.Email.String,
 		Roles:     roles,
 		CreatedAt: &coreUser.CreatedAt,
+		Kind:      userKind(coreUser.Kind),
+	}
+
+	if coreUser.Kind == agentUserKind {
+		return FullUser{User: user}, nil
 	}
 
 	userAuth, err := authClient.GetUser(c, id)
@@ -435,6 +449,7 @@ func (uh *SharedUserService) GetUserByEmail(c *gin.Context, tenantID string, ema
 		Email:     dbUser.Email.String,
 		Roles:     roles,
 		CreatedAt: &dbUser.CreatedAt,
+		Kind:      userKind(dbUser.Kind),
 	}
 	return user, nil
 }
@@ -463,6 +478,7 @@ func (uh *SharedUserService) ListAllUsers(c *gin.Context, pagingSql sqlservice.P
 			Roles:      convertToRoleDTOs(row.Roles),
 			CreatedAt:  &row.CreatedAt,
 			LastSeenAt: timePtr(row.LastSeenAt),
+			Kind:       userKind(row.Kind),
 		}
 	}
 	return users, nil
@@ -482,7 +498,9 @@ func (uh *SharedUserService) EnrichWithAuthActivity(c *gin.Context, users []core
 
 	uids := make([]string, 0, len(users))
 	for _, u := range users {
-		uids = append(uids, u.Id)
+		if u.Kind == nil || *u.Kind != core.UserKindAgent {
+			uids = append(uids, u.Id)
+		}
 	}
 
 	activity, err := uh.authClientPool.GetAuthClient().GetUserActivity(c.Request.Context(), uids)
@@ -533,6 +551,9 @@ func applyActivity(user *core.User, a auth.UserActivity) {
 }
 
 func (uh *SharedUserService) AssignRole(c *gin.Context, authClient auth.AuthClient, tenantId string, userID string, role core.Role) error {
+	if err := RefuseAgentUser(c, uh.store, userID); err != nil {
+		return err
+	}
 	if tenantId != "" {
 		if err := validateTenantScopedRole(role); err != nil {
 			return err
@@ -564,6 +585,9 @@ func (uh *SharedUserService) AssignRole(c *gin.Context, authClient auth.AuthClie
 }
 
 func (uh *SharedUserService) UnassignRole(c *gin.Context, authClient auth.AuthClient, tenantId string, userID string, role core.Role) error {
+	if err := RefuseAgentUser(c, uh.store, userID); err != nil {
+		return err
+	}
 	logger := util.GetLoggerFromCtx(c)
 
 	tx, err := uh.store.ConnPool.Begin(c)
@@ -589,6 +613,9 @@ func (uh *SharedUserService) UnassignRole(c *gin.Context, authClient auth.AuthCl
 	return nil
 }
 func (uh *SharedUserService) UpdateUserStatus(c *gin.Context, authClient auth.AuthClient, tenantId string, userID string, requestName string, requestValue bool) error {
+	if err := RefuseAgentUser(c, uh.store, userID); err != nil {
+		return err
+	}
 	logger := util.GetLoggerFromCtx(c)
 	// Lookup the user associated with the specified uid.
 	params := (&auth.UserToUpdate{})
@@ -608,6 +635,9 @@ func (uh *SharedUserService) UpdateUserStatus(c *gin.Context, authClient auth.Au
 
 // AddUserToTenant adds an existing user to a tenant (creates membership)
 func (uh *SharedUserService) AddUserToTenant(c context.Context, authClient auth.AuthClient, tenantID, userID string, roles []core.Role, invitedBy string) error {
+	if err := RefuseAgentUser(c, uh.store, userID); err != nil {
+		return err
+	}
 	if err := validateTenantScopedRoles(roles); err != nil {
 		return err
 	}
@@ -716,6 +746,7 @@ func (uh *SharedUserService) GetUserByTenantIDByID(c *gin.Context, tenantID stri
 		},
 		Roles:     roles,
 		CreatedAt: &dbUser.CreatedAt,
+		Kind:      userKind(dbUser.Kind),
 	}
 
 	return user, err

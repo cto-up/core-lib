@@ -103,9 +103,9 @@ const (
 
 // Defines values for MailSenderStoppedReason.
 const (
-	Bounces    MailSenderStoppedReason = "bounces"
-	Complaints MailSenderStoppedReason = "complaints"
-	Person     MailSenderStoppedReason = "person"
+	MailSenderStoppedReasonBounces    MailSenderStoppedReason = "bounces"
+	MailSenderStoppedReasonComplaints MailSenderStoppedReason = "complaints"
+	MailSenderStoppedReasonPerson     MailSenderStoppedReason = "person"
 )
 
 // Defines values for MemberActionRefusalReason.
@@ -143,6 +143,12 @@ const (
 	TenantMembershipStatusInactive TenantMembershipStatus = "inactive"
 	TenantMembershipStatusPending  TenantMembershipStatus = "pending"
 	TenantMembershipStatusRejected TenantMembershipStatus = "rejected"
+)
+
+// Defines values for UserKind.
+const (
+	UserKindAgent  UserKind = "agent"
+	UserKindPerson UserKind = "person"
 )
 
 // Defines values for UserActionSchemaName.
@@ -288,6 +294,23 @@ type ActivityEntry struct {
 type ActivityRef struct {
 	Id   string `json:"id"`
 	Kind string `json:"kind"`
+}
+
+// AgentUser defines model for AgentUser.
+type AgentUser struct {
+	CreatedAt time.Time `json:"created_at"`
+	Id        string    `json:"id"`
+	Name      string    `json:"name"`
+}
+
+// AgentUserProblem defines model for AgentUserProblem.
+type AgentUserProblem struct {
+	// Code text_too_long or too_many_items
+	Code    *string `json:"code,omitempty"`
+	Field   *string `json:"field,omitempty"`
+	Limit   *int    `json:"limit,omitempty"`
+	Message string  `json:"message"`
+	Size    *int    `json:"size,omitempty"`
 }
 
 // AuthChallenge defines model for AuthChallenge.
@@ -649,6 +672,11 @@ type NewAPIToken struct {
 
 	// TokenPrefix First few characters of the token for identification
 	TokenPrefix string `json:"tokenPrefix"`
+}
+
+// NewAgentUser defines model for NewAgentUser.
+type NewAgentUser struct {
+	Name string `json:"name"`
 }
 
 // NewClientApplication defines model for NewClientApplication.
@@ -1237,6 +1265,9 @@ type User struct {
 	EmailVerified *bool      `json:"email_verified,omitempty"`
 	Id            string     `json:"id"`
 
+	// Kind "agent" is an AI agent added by an administrator: it has no email, cannot sign in, and acts only through the keys made for it.
+	Kind *UserKind `json:"kind,omitempty"`
+
 	// LastAuthenticatedAt When the user most recently authenticated, taken from the newest session the auth provider still holds. Null means no session on record — which after session pruning is not the same as "never signed in".
 	LastAuthenticatedAt *time.Time `json:"last_authenticated_at"`
 
@@ -1249,6 +1280,9 @@ type User struct {
 	Profile          *UserProfileSchema `json:"profile,omitempty"`
 	Roles            []Role             `json:"roles"`
 }
+
+// UserKind "agent" is an AI agent added by an administrator: it has no email, cannot sign in, and acts only through the keys made for it.
+type UserKind string
 
 // UserActionSchema defines model for UserActionSchema.
 type UserActionSchema struct {

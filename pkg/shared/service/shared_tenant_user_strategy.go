@@ -143,6 +143,7 @@ func (g *TenantUserStrategy) ListUsers(c *gin.Context, store *db.Store, pagingSq
 			CreatedAt:        &membership.CreatedAt,
 			MembershipStatus: &membershipStatus,
 			LastSeenAt:       timePtr(membership.LastSeenAt),
+			Kind:             userKind(membership.Kind),
 		}
 		users[j] = user
 	}

@@ -285,6 +285,9 @@ func (s *UserTenantMembershipService) UpdateMemberRoles(ctx context.Context, ten
 	if len(roles) == 0 {
 		return errors.New("at least one role is required")
 	}
+	if err := sharedservice.RefuseAgentUser(ctx, s.store, userID); err != nil {
+		return err
+	}
 	return s.changeMembership(ctx, func(qtx *repository.Queries, identity auth.AuthClient) error {
 		m, err := qtx.UpdateUserTenantMembershipRoles(ctx, repository.UpdateUserTenantMembershipRolesParams{
 			UserID: userID, TenantID: tenantID, Roles: rolesToStrings(roles),
@@ -309,6 +312,9 @@ func (s *UserTenantMembershipService) UpdateMemberRoles(ctx context.Context, ten
 // RemoveMember revokes membership outright. The claim is removed even when the
 // row is already gone: it, not the row, is what still lets the person in.
 func (s *UserTenantMembershipService) RemoveMember(ctx context.Context, tenantID, userID string) error {
+	if err := sharedservice.RefuseAgentUser(ctx, s.store, userID); err != nil {
+		return err
+	}
 	return s.changeMembership(ctx, func(qtx *repository.Queries, identity auth.AuthClient) error {
 		if err := qtx.RemoveSharedUserFromTenant(ctx, repository.RemoveSharedUserFromTenantParams{
 			UserID: userID, TenantID: tenantID,

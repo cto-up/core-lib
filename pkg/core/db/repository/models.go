@@ -238,6 +238,7 @@ type CoreUser struct {
 	DeletionDecisions   []byte                `json:"deletion_decisions"`
 	LastSeenAt          pgtype.Timestamptz    `json:"last_seen_at"`
 	InactivityWarnedAt  pgtype.Timestamptz    `json:"inactivity_warned_at"`
+	Kind                string                `json:"kind"`
 }
 
 type CoreUserTenantMembership struct {

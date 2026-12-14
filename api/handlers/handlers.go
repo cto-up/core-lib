@@ -26,6 +26,7 @@ type Handlers struct {
 	*core.MembershipLifecycleHandler
 	*core.PersonalDataAccessHandler
 	*core.PendingDeletionsHandler
+	*core.AgentUserHandler
 	*core.EmailDeliveryHandler
 	*core.ActivityHandler
 	*core.MailSenderHandler
@@ -52,6 +53,7 @@ func CreateCoreHandlers(connPool *pgxpool.Pool, authClientPool auth.AuthProvider
 		MembershipLifecycleHandler: core.NewMembershipLifecycleHandler(store, authClientPool),
 		PersonalDataAccessHandler:  core.NewPersonalDataAccessHandler(store),
 		PendingDeletionsHandler:    core.NewPendingDeletionsHandler(store),
+		AgentUserHandler:           core.NewAgentUserHandler(store),
 		EmailDeliveryHandler:       core.NewEmailDeliveryHandler(store),
 		ActivityHandler:            core.NewActivityHandler(store),
 		MailSenderHandler:          core.NewMailSenderHandler(store),

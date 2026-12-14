@@ -17,7 +17,7 @@ INSERT INTO core_users (
 ) VALUES (
   $1, $3::text, $2, $4::VARCHAR[], $5::text
 )
-RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at
+RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind
 `
 
 type CreateUserByTenantParams struct {
@@ -50,6 +50,7 @@ func (q *Queries) CreateUserByTenant(ctx context.Context, arg CreateUserByTenant
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -74,7 +75,7 @@ func (q *Queries) DeleteUserByTenant(ctx context.Context, arg DeleteUserByTenant
 }
 
 const getUserByTenantByEmail = `-- name: GetUserByTenantByEmail :one
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE email = $1::text
 AND tenant_id = $2::text
 LIMIT 1
@@ -101,12 +102,13 @@ func (q *Queries) GetUserByTenantByEmail(ctx context.Context, arg GetUserByTenan
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getUserByTenantByID = `-- name: GetUserByTenantByID :one
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE id = $1
 AND tenant_id = $2::text
 LIMIT 1
@@ -133,12 +135,13 @@ func (q *Queries) GetUserByTenantByID(ctx context.Context, arg GetUserByTenantBy
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const listUsersByTenant = `-- name: ListUsersByTenant :many
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE (UPPER(email) LIKE UPPER($3) OR $3 IS NULL)
 AND tenant_id = $4::text
 ORDER BY created_at
@@ -180,6 +183,7 @@ func (q *Queries) ListUsersByTenant(ctx context.Context, arg ListUsersByTenantPa
 			&i.DeletionDecisions,
 			&i.LastSeenAt,
 			&i.InactivityWarnedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}

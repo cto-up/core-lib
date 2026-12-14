@@ -140,7 +140,7 @@ SET deletion_requested_at = NULL,
     deletion_scheduled_at = NULL,
     deletion_reason = NULL
 WHERE id = $1
-RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at
+RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind
 `
 
 // Signing in during the grace period cancels. Idempotent: clearing a NULL is a
@@ -161,6 +161,7 @@ func (q *Queries) CancelUserDeletion(ctx context.Context, id string) (CoreUser, 
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -239,7 +240,7 @@ INSERT INTO core_users (
 ) VALUES (
   $1, $3::text, $2, $4::VARCHAR[]
 )
-RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at
+RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind
 `
 
 type CreateSharedUserParams struct {
@@ -271,6 +272,7 @@ func (q *Queries) CreateSharedUser(ctx context.Context, arg CreateSharedUserPara
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -282,7 +284,7 @@ WITH new_user AS (
     ) VALUES (
         $1, $3::text, $2
     )
-    RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at
+    RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind
 ),
 new_membership AS (
     INSERT INTO core_user_tenant_memberships (
@@ -313,7 +315,7 @@ new_membership AS (
     RETURNING roles as tenant_roles, status as membership_status, joined_at, tenant_id
 )
 SELECT 
-    new_user.id, new_user.profile, new_user.email, new_user.created_at, new_user.tenant_id, new_user.roles, new_user.deletion_requested_at, new_user.deletion_scheduled_at, new_user.deletion_reason, new_user.deletion_decisions, new_user.last_seen_at, new_user.inactivity_warned_at,
+    new_user.id, new_user.profile, new_user.email, new_user.created_at, new_user.tenant_id, new_user.roles, new_user.deletion_requested_at, new_user.deletion_scheduled_at, new_user.deletion_reason, new_user.deletion_decisions, new_user.last_seen_at, new_user.inactivity_warned_at, new_user.kind,
     new_membership.tenant_roles,
     new_membership.membership_status,
     new_membership.joined_at,
@@ -345,6 +347,7 @@ type CreateSharedUserWithTenantRow struct {
 	DeletionDecisions   []byte             `json:"deletion_decisions"`
 	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
 	InactivityWarnedAt  pgtype.Timestamptz `json:"inactivity_warned_at"`
+	Kind                string             `json:"kind"`
 	TenantRoles         []string           `json:"tenant_roles"`
 	MembershipStatus    string             `json:"membership_status"`
 	JoinedAt            pgtype.Timestamptz `json:"joined_at"`
@@ -376,6 +379,7 @@ func (q *Queries) CreateSharedUserWithTenant(ctx context.Context, arg CreateShar
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 		&i.TenantRoles,
 		&i.MembershipStatus,
 		&i.JoinedAt,
@@ -509,7 +513,7 @@ func (q *Queries) FindTenantSuccessor(ctx context.Context, arg FindTenantSuccess
 }
 
 const getSharedUserByID = `-- name: GetSharedUserByID :one
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE id = $1
 LIMIT 1
 `
@@ -530,13 +534,14 @@ func (q *Queries) GetSharedUserByID(ctx context.Context, id string) (CoreUser, e
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getSharedUserByTenantByEmail = `-- name: GetSharedUserByTenantByEmail :one
 SELECT 
-    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at,
+    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at, u.kind,
     utm.roles as tenant_roles,
     utm.status as membership_status,
     utm.joined_at,
@@ -567,6 +572,7 @@ type GetSharedUserByTenantByEmailRow struct {
 	DeletionDecisions   []byte                `json:"deletion_decisions"`
 	LastSeenAt          pgtype.Timestamptz    `json:"last_seen_at"`
 	InactivityWarnedAt  pgtype.Timestamptz    `json:"inactivity_warned_at"`
+	Kind                string                `json:"kind"`
 	TenantRoles         []string              `json:"tenant_roles"`
 	MembershipStatus    string                `json:"membership_status"`
 	JoinedAt            pgtype.Timestamptz    `json:"joined_at"`
@@ -589,6 +595,7 @@ func (q *Queries) GetSharedUserByTenantByEmail(ctx context.Context, arg GetShare
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 		&i.TenantRoles,
 		&i.MembershipStatus,
 		&i.JoinedAt,
@@ -599,7 +606,7 @@ func (q *Queries) GetSharedUserByTenantByEmail(ctx context.Context, arg GetShare
 
 const getSharedUserByTenantByID = `-- name: GetSharedUserByTenantByID :one
 SELECT 
-    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at,
+    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at, u.kind,
     utm.roles as tenant_roles,
     utm.status as membership_status,
     utm.joined_at,
@@ -630,6 +637,7 @@ type GetSharedUserByTenantByIDRow struct {
 	DeletionDecisions   []byte                `json:"deletion_decisions"`
 	LastSeenAt          pgtype.Timestamptz    `json:"last_seen_at"`
 	InactivityWarnedAt  pgtype.Timestamptz    `json:"inactivity_warned_at"`
+	Kind                string                `json:"kind"`
 	TenantRoles         []string              `json:"tenant_roles"`
 	MembershipStatus    string                `json:"membership_status"`
 	JoinedAt            pgtype.Timestamptz    `json:"joined_at"`
@@ -652,6 +660,7 @@ func (q *Queries) GetSharedUserByTenantByID(ctx context.Context, arg GetSharedUs
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 		&i.TenantRoles,
 		&i.MembershipStatus,
 		&i.JoinedAt,
@@ -1239,7 +1248,8 @@ SELECT
     profile,
     roles,
     created_at,
-    last_seen_at
+    last_seen_at,
+    kind
 FROM core_users
 WHERE
     email ILIKE $3::text || '%'
@@ -1262,6 +1272,7 @@ type ListSharedUsersRow struct {
 	Roles      []string              `json:"roles"`
 	CreatedAt  time.Time             `json:"created_at"`
 	LastSeenAt pgtype.Timestamptz    `json:"last_seen_at"`
+	Kind       string                `json:"kind"`
 }
 
 // List every user system-wide (admin domain, scope=all). Global roles only —
@@ -1282,6 +1293,7 @@ func (q *Queries) ListSharedUsers(ctx context.Context, arg ListSharedUsersParams
 			&i.Roles,
 			&i.CreatedAt,
 			&i.LastSeenAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -1365,7 +1377,7 @@ func (q *Queries) ListSharedUsersByRoles(ctx context.Context, arg ListSharedUser
 
 const listSharedUsersByTenant = `-- name: ListSharedUsersByTenant :many
 SELECT 
-    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at,
+    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at, u.kind,
     utm.roles as tenant_roles,
     utm.status as membership_status,
     utm.joined_at
@@ -1402,6 +1414,7 @@ type ListSharedUsersByTenantRow struct {
 	DeletionDecisions   []byte                `json:"deletion_decisions"`
 	LastSeenAt          pgtype.Timestamptz    `json:"last_seen_at"`
 	InactivityWarnedAt  pgtype.Timestamptz    `json:"inactivity_warned_at"`
+	Kind                string                `json:"kind"`
 	TenantRoles         []string              `json:"tenant_roles"`
 	MembershipStatus    string                `json:"membership_status"`
 	JoinedAt            pgtype.Timestamptz    `json:"joined_at"`
@@ -1434,6 +1447,7 @@ func (q *Queries) ListSharedUsersByTenant(ctx context.Context, arg ListSharedUse
 			&i.DeletionDecisions,
 			&i.LastSeenAt,
 			&i.InactivityWarnedAt,
+			&i.Kind,
 			&i.TenantRoles,
 			&i.MembershipStatus,
 			&i.JoinedAt,
@@ -1450,15 +1464,17 @@ func (q *Queries) ListSharedUsersByTenant(ctx context.Context, arg ListSharedUse
 
 const listSharedUsersByTenantAllStatuses = `-- name: ListSharedUsersByTenantAllStatuses :many
 SELECT
-    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at,
+    u.id, u.profile, u.email, u.created_at, u.tenant_id, u.roles, u.deletion_requested_at, u.deletion_scheduled_at, u.deletion_reason, u.deletion_decisions, u.last_seen_at, u.inactivity_warned_at, u.kind,
     utm.roles as tenant_roles,
     utm.status as membership_status,
     utm.joined_at
 FROM core_users u
 INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
 WHERE utm.tenant_id = $3
+    AND (u.kind = 'person' OR utm.status = 'active')
     AND (
         email ILIKE $4::text || '%'
+        OR (u.kind = 'agent' AND u.profile->>'name' ILIKE $4::text || '%')
         OR $4 IS NULL
     )
 ORDER BY u.created_at
@@ -1486,6 +1502,7 @@ type ListSharedUsersByTenantAllStatusesRow struct {
 	DeletionDecisions   []byte                `json:"deletion_decisions"`
 	LastSeenAt          pgtype.Timestamptz    `json:"last_seen_at"`
 	InactivityWarnedAt  pgtype.Timestamptz    `json:"inactivity_warned_at"`
+	Kind                string                `json:"kind"`
 	TenantRoles         []string              `json:"tenant_roles"`
 	MembershipStatus    string                `json:"membership_status"`
 	JoinedAt            pgtype.Timestamptz    `json:"joined_at"`
@@ -1518,6 +1535,7 @@ func (q *Queries) ListSharedUsersByTenantAllStatuses(ctx context.Context, arg Li
 			&i.DeletionDecisions,
 			&i.LastSeenAt,
 			&i.InactivityWarnedAt,
+			&i.Kind,
 			&i.TenantRoles,
 			&i.MembershipStatus,
 			&i.JoinedAt,
@@ -1646,7 +1664,7 @@ func (q *Queries) ListUserTenantMemberships(ctx context.Context, arg ListUserTen
 }
 
 const listUsersDueForDeletion = `-- name: ListUsersDueForDeletion :many
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE deletion_scheduled_at IS NOT NULL
   AND deletion_scheduled_at <= NOW()
 ORDER BY deletion_scheduled_at ASC
@@ -1677,6 +1695,7 @@ func (q *Queries) ListUsersDueForDeletion(ctx context.Context, limit int32) ([]C
 			&i.DeletionDecisions,
 			&i.LastSeenAt,
 			&i.InactivityWarnedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -1689,9 +1708,10 @@ func (q *Queries) ListUsersDueForDeletion(ctx context.Context, limit int32) ([]C
 }
 
 const listUsersDueForInactivityDeletion = `-- name: ListUsersDueForInactivityDeletion :many
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE inactivity_warned_at IS NOT NULL
   AND inactivity_warned_at <= $1::timestamptz
+  AND kind = 'person'
   AND deletion_scheduled_at IS NULL
   AND NOT (COALESCE(roles, '{}') @> ARRAY['SUPER_ADMIN']::varchar[])
   AND COALESCE(last_seen_at, GREATEST(created_at, $2::timestamptz)) < $3::timestamptz
@@ -1734,6 +1754,7 @@ func (q *Queries) ListUsersDueForInactivityDeletion(ctx context.Context, arg Lis
 			&i.DeletionDecisions,
 			&i.LastSeenAt,
 			&i.InactivityWarnedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -1746,8 +1767,9 @@ func (q *Queries) ListUsersDueForInactivityDeletion(ctx context.Context, arg Lis
 }
 
 const listUsersToWarnOfInactivity = `-- name: ListUsersToWarnOfInactivity :many
-SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at FROM core_users
+SELECT id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind FROM core_users
 WHERE inactivity_warned_at IS NULL
+  AND kind = 'person'
   AND deletion_scheduled_at IS NULL
   AND email IS NOT NULL AND email <> ''
   AND NOT (COALESCE(roles, '{}') @> ARRAY['SUPER_ADMIN']::varchar[])
@@ -1789,6 +1811,7 @@ func (q *Queries) ListUsersToWarnOfInactivity(ctx context.Context, arg ListUsers
 			&i.DeletionDecisions,
 			&i.LastSeenAt,
 			&i.InactivityWarnedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -1924,7 +1947,7 @@ SET deletion_requested_at = NOW(),
     deletion_scheduled_at = $2,
     deletion_reason = $3
 WHERE id = $1
-RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at
+RETURNING id, profile, email, created_at, tenant_id, roles, deletion_requested_at, deletion_scheduled_at, deletion_reason, deletion_decisions, last_seen_at, inactivity_warned_at, kind
 `
 
 type ScheduleUserDeletionParams struct {
@@ -1951,6 +1974,7 @@ func (q *Queries) ScheduleUserDeletion(ctx context.Context, arg ScheduleUserDele
 		&i.DeletionDecisions,
 		&i.LastSeenAt,
 		&i.InactivityWarnedAt,
+		&i.Kind,
 	)
 	return i, err
 }

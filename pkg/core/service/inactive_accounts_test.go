@@ -42,6 +42,20 @@ func TestProcessInactiveAccounts_Integration(t *testing.T) {
 	warnDay := time.Date(2026, 8, 16, 3, 0, 0, 0, time.UTC)
 	deleteDay := time.Date(2026, 9, 16, 3, 0, 0, 0, time.UTC)
 
+	t.Run("leaves an agent user alone, even one with an address and a warning", func(t *testing.T) {
+		reset()
+		u := newUser(t, store, nil)
+		_, err := store.ConnPool.Exec(ctx, `UPDATE core_users SET kind = 'agent' WHERE id = $1`, u)
+		require.NoError(t, err)
+		setLastSeen(t, store, u, lastSeen)
+		require.NoError(t, svc.ProcessInactiveAccounts(ctx, warnDay))
+		assert.Empty(t, sent)
+
+		setWarnedAt(t, store, u, warnDay)
+		require.NoError(t, svc.ProcessInactiveAccounts(ctx, deleteDay))
+		assert.False(t, getUser(t, store, u).DeletionScheduledAt.Valid)
+	})
+
 	t.Run("warns at month N-1, then schedules the deletion at month N", func(t *testing.T) {
 		reset()
 		u := newUser(t, store, nil)

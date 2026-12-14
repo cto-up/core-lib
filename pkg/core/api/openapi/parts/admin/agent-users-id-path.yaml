@@ -1,0 +1,16 @@
+delete:
+  description: Ends the agent user and revokes its keys. What it did keeps its name.
+  operationId: deleteAgentUser
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    "204":
+      description: deleted
+    "403":
+      description: the caller does not administer this organization
+    "404":
+      description: no such agent user in this organization

@@ -654,6 +654,9 @@ type UpdateUserStatusFromSuperAdminJSONBody struct {
 // UpdateUserStatusFromSuperAdminJSONBodyName defines parameters for UpdateUserStatusFromSuperAdmin.
 type UpdateUserStatusFromSuperAdminJSONBodyName string
 
+// CreateAgentUserJSONRequestBody defines body for CreateAgentUser for application/json ContentType.
+type CreateAgentUserJSONRequestBody = NewAgentUser
+
 // CreateClientApplicationJSONRequestBody defines body for CreateClientApplication for application/json ContentType.
 type CreateClientApplicationJSONRequestBody = NewClientApplication
 
@@ -803,6 +806,15 @@ type ServerInterface interface {
 
 	// (GET /admin-api/v1/activity)
 	ListTenantActivity(c *gin.Context, params ListTenantActivityParams)
+
+	// (GET /admin-api/v1/agent-users)
+	ListAgentUsers(c *gin.Context)
+
+	// (POST /admin-api/v1/agent-users)
+	CreateAgentUser(c *gin.Context)
+
+	// (DELETE /admin-api/v1/agent-users/{id})
+	DeleteAgentUser(c *gin.Context, id string)
 
 	// (GET /admin-api/v1/client-applications)
 	ListClientApplications(c *gin.Context, params ListClientApplicationsParams)
@@ -1297,6 +1309,56 @@ func (siw *ServerInterfaceWrapper) ListTenantActivity(c *gin.Context) {
 	}
 
 	siw.Handler.ListTenantActivity(c, params)
+}
+
+// ListAgentUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListAgentUsers(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAgentUsers(c)
+}
+
+// CreateAgentUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateAgentUser(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateAgentUser(c)
+}
+
+// DeleteAgentUser operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAgentUser(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteAgentUser(c, id)
 }
 
 // ListClientApplications operation middleware
@@ -5049,6 +5111,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	}
 
 	router.GET(options.BaseURL+"/admin-api/v1/activity", wrapper.ListTenantActivity)
+	router.GET(options.BaseURL+"/admin-api/v1/agent-users", wrapper.ListAgentUsers)
+	router.POST(options.BaseURL+"/admin-api/v1/agent-users", wrapper.CreateAgentUser)
+	router.DELETE(options.BaseURL+"/admin-api/v1/agent-users/:id", wrapper.DeleteAgentUser)
 	router.GET(options.BaseURL+"/admin-api/v1/client-applications", wrapper.ListClientApplications)
 	router.POST(options.BaseURL+"/admin-api/v1/client-applications", wrapper.CreateClientApplication)
 	router.DELETE(options.BaseURL+"/admin-api/v1/client-applications/:id", wrapper.DeleteClientApplication)
