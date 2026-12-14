@@ -222,10 +222,11 @@ paths:
   /admin-api/v1/pending-deletions:
     $ref: "./parts/admin/pending-deletions-path.yaml"
 
-  # AI agents as members of the organization (office#520)
-  /admin-api/v1/agent-users:
+  # AI agents as members of the organization (office#520). Under users, not
+  # /admin-api: that prefix refuses the organization's own CUSTOMER_ADMIN.
+  /api/v1/users/agents:
     $ref: "./parts/admin/agent-users-path.yaml"
-  /admin-api/v1/agent-users/{id}:
+  /api/v1/users/agents/{id}:
     $ref: "./parts/admin/agent-users-id-path.yaml"
 
   # Email delivery log (ADR 090): tenant ADMIN rows, SUPER_ADMIN counts

@@ -654,9 +654,6 @@ type UpdateUserStatusFromSuperAdminJSONBody struct {
 // UpdateUserStatusFromSuperAdminJSONBodyName defines parameters for UpdateUserStatusFromSuperAdmin.
 type UpdateUserStatusFromSuperAdminJSONBodyName string
 
-// CreateAgentUserJSONRequestBody defines body for CreateAgentUser for application/json ContentType.
-type CreateAgentUserJSONRequestBody = NewAgentUser
-
 // CreateClientApplicationJSONRequestBody defines body for CreateClientApplication for application/json ContentType.
 type CreateClientApplicationJSONRequestBody = NewClientApplication
 
@@ -719,6 +716,9 @@ type UpdateTranslationJSONRequestBody UpdateTranslationJSONBody
 
 // AddUserJSONRequestBody defines body for AddUser for application/json ContentType.
 type AddUserJSONRequestBody = NewUser
+
+// CreateAgentUserJSONRequestBody defines body for CreateAgentUser for application/json ContentType.
+type CreateAgentUserJSONRequestBody = NewAgentUser
 
 // ImportUsersFromAdminMultipartRequestBody defines body for ImportUsersFromAdmin for multipart/form-data ContentType.
 type ImportUsersFromAdminMultipartRequestBody ImportUsersFromAdminMultipartBody
@@ -806,15 +806,6 @@ type ServerInterface interface {
 
 	// (GET /admin-api/v1/activity)
 	ListTenantActivity(c *gin.Context, params ListTenantActivityParams)
-
-	// (GET /admin-api/v1/agent-users)
-	ListAgentUsers(c *gin.Context)
-
-	// (POST /admin-api/v1/agent-users)
-	CreateAgentUser(c *gin.Context)
-
-	// (DELETE /admin-api/v1/agent-users/{id})
-	DeleteAgentUser(c *gin.Context, id string)
 
 	// (GET /admin-api/v1/client-applications)
 	ListClientApplications(c *gin.Context, params ListClientApplicationsParams)
@@ -995,6 +986,15 @@ type ServerInterface interface {
 
 	// (POST /api/v1/users)
 	AddUser(c *gin.Context)
+
+	// (GET /api/v1/users/agents)
+	ListAgentUsers(c *gin.Context)
+
+	// (POST /api/v1/users/agents)
+	CreateAgentUser(c *gin.Context)
+
+	// (DELETE /api/v1/users/agents/{id})
+	DeleteAgentUser(c *gin.Context, id string)
 
 	// (GET /api/v1/users/by-email/{email})
 	GetUserByEmail(c *gin.Context, email string)
@@ -1309,56 +1309,6 @@ func (siw *ServerInterfaceWrapper) ListTenantActivity(c *gin.Context) {
 	}
 
 	siw.Handler.ListTenantActivity(c, params)
-}
-
-// ListAgentUsers operation middleware
-func (siw *ServerInterfaceWrapper) ListAgentUsers(c *gin.Context) {
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		middleware(c)
-		if c.IsAborted() {
-			return
-		}
-	}
-
-	siw.Handler.ListAgentUsers(c)
-}
-
-// CreateAgentUser operation middleware
-func (siw *ServerInterfaceWrapper) CreateAgentUser(c *gin.Context) {
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		middleware(c)
-		if c.IsAborted() {
-			return
-		}
-	}
-
-	siw.Handler.CreateAgentUser(c)
-}
-
-// DeleteAgentUser operation middleware
-func (siw *ServerInterfaceWrapper) DeleteAgentUser(c *gin.Context) {
-
-	var err error
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
-		return
-	}
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		middleware(c)
-		if c.IsAborted() {
-			return
-		}
-	}
-
-	siw.Handler.DeleteAgentUser(c, id)
 }
 
 // ListClientApplications operation middleware
@@ -3041,6 +2991,56 @@ func (siw *ServerInterfaceWrapper) AddUser(c *gin.Context) {
 	}
 
 	siw.Handler.AddUser(c)
+}
+
+// ListAgentUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListAgentUsers(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAgentUsers(c)
+}
+
+// CreateAgentUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateAgentUser(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateAgentUser(c)
+}
+
+// DeleteAgentUser operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAgentUser(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteAgentUser(c, id)
 }
 
 // GetUserByEmail operation middleware
@@ -5111,9 +5111,6 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	}
 
 	router.GET(options.BaseURL+"/admin-api/v1/activity", wrapper.ListTenantActivity)
-	router.GET(options.BaseURL+"/admin-api/v1/agent-users", wrapper.ListAgentUsers)
-	router.POST(options.BaseURL+"/admin-api/v1/agent-users", wrapper.CreateAgentUser)
-	router.DELETE(options.BaseURL+"/admin-api/v1/agent-users/:id", wrapper.DeleteAgentUser)
 	router.GET(options.BaseURL+"/admin-api/v1/client-applications", wrapper.ListClientApplications)
 	router.POST(options.BaseURL+"/admin-api/v1/client-applications", wrapper.CreateClientApplication)
 	router.DELETE(options.BaseURL+"/admin-api/v1/client-applications/:id", wrapper.DeleteClientApplication)
@@ -5174,6 +5171,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PUT(options.BaseURL+"/api/v1/translations/:id", wrapper.UpdateTranslation)
 	router.GET(options.BaseURL+"/api/v1/users", wrapper.ListUsers)
 	router.POST(options.BaseURL+"/api/v1/users", wrapper.AddUser)
+	router.GET(options.BaseURL+"/api/v1/users/agents", wrapper.ListAgentUsers)
+	router.POST(options.BaseURL+"/api/v1/users/agents", wrapper.CreateAgentUser)
+	router.DELETE(options.BaseURL+"/api/v1/users/agents/:id", wrapper.DeleteAgentUser)
 	router.GET(options.BaseURL+"/api/v1/users/by-email/:email", wrapper.GetUserByEmail)
 	router.GET(options.BaseURL+"/api/v1/users/check", wrapper.CheckUserExists)
 	router.POST(options.BaseURL+"/api/v1/users/import", wrapper.ImportUsersFromAdmin)
