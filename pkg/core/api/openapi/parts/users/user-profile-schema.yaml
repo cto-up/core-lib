@@ -13,8 +13,12 @@ properties:
     maxLength: 2000
   pictureURL:
     type: string
+    maxLength: 2048
+    description: empty, or an address that starts with https://
   backgroundPictureURL:
     type: string
+    maxLength: 2048
+    description: empty, or an address that starts with https://
   socialMedias:
     type: array
     maxItems: 50

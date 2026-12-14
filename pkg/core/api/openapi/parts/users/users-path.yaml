@@ -12,7 +12,7 @@ get:
         format: int32
     - name: pageSize
       in: query
-      description: maximum number of results to return
+      description: maximum number of results to return, 10 by default and 100 at most
       required: false
       schema:
         type: integer
@@ -32,7 +32,7 @@ get:
         enum: [asc, desc]
     - name: q
       in: query
-      description: starts with
+      description: starts with, 200 characters at most
       required: false
       schema:
         type: string
@@ -61,6 +61,8 @@ get:
             type: array
             items:
               $ref: "../../core-schema.yaml#/components/schemas/User"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"
 post:
   description: Creates a new user in the store. Duplicates are not allowed
   operationId: AddUser

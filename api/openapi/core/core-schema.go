@@ -520,15 +520,15 @@ type Identify struct {
 
 // InputRefusal defines model for InputRefusal.
 type InputRefusal struct {
-	// Code text_too_long, too_many_items, invalid_text, invalid_format or request_too_large
+	// Code text_too_long, too_many_items, too_large, invalid_text, invalid_format or request_too_large
 	Code  string  `json:"code"`
 	Field *string `json:"field,omitempty"`
 
-	// Limit In characters or items; in bytes for request_too_large.
+	// Limit In the unit of size; in bytes for request_too_large.
 	Limit   *int   `json:"limit,omitempty"`
 	Message string `json:"message"`
 
-	// Size What was sent, in characters or items.
+	// Size What was sent, in characters or items, or a number of days for too_large.
 	Size *int `json:"size,omitempty"`
 }
 
@@ -1331,7 +1331,9 @@ type UserDataExportFailure struct {
 
 // UserProfileSchema defines model for UserProfileSchema.
 type UserProfileSchema struct {
-	About                *string   `json:"about,omitempty"`
+	About *string `json:"about,omitempty"`
+
+	// BackgroundPictureURL empty, or an address that starts with https://
 	BackgroundPictureURL *string   `json:"backgroundPictureURL,omitempty"`
 	Company              *string   `json:"company,omitempty"`
 	Function             *string   `json:"function,omitempty"`
@@ -1341,9 +1343,11 @@ type UserProfileSchema struct {
 	IsActingReseller *bool `json:"is_acting_reseller,omitempty"`
 
 	// IsReseller Whether the current tenant is a reseller (read-only, derived from auth claims)
-	IsReseller   *bool     `json:"is_reseller,omitempty"`
-	Name         string    `json:"name"`
-	PhoneNumber  *string   `json:"phoneNumber,omitempty"`
+	IsReseller  *bool   `json:"is_reseller,omitempty"`
+	Name        string  `json:"name"`
+	PhoneNumber *string `json:"phoneNumber,omitempty"`
+
+	// PictureURL empty, or an address that starts with https://
 	PictureURL   *string   `json:"pictureURL,omitempty"`
 	Skills       *[]string `json:"skills,omitempty"`
 	SocialMedias *[]string `json:"socialMedias,omitempty"`

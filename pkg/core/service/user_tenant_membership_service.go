@@ -269,11 +269,17 @@ func (s *UserTenantMembershipService) RejectInvitation(ctx context.Context, user
 	return err
 }
 
-// ListMembers returns a workspace's active members.
-func (s *UserTenantMembershipService) ListMembers(ctx context.Context, tenantID string) ([]repository.CoreUserTenantMembership, error) {
-	return s.store.ListTenantMembers(ctx, repository.ListTenantMembersParams{
-		TenantID: tenantID, Status: StatusActive,
+// ListMembers returns a page of a workspace's active members, and how many
+// there are in all.
+func (s *UserTenantMembershipService) ListMembers(ctx context.Context, tenantID string, limit, offset int32) ([]repository.CoreUserTenantMembership, int64, error) {
+	total, err := s.store.CountTenantMembers(ctx, repository.CountTenantMembersParams{TenantID: tenantID, Status: StatusActive})
+	if err != nil {
+		return nil, 0, err
+	}
+	members, err := s.store.ListTenantMembersPage(ctx, repository.ListTenantMembersPageParams{
+		TenantID: tenantID, Status: StatusActive, RowLimit: limit, RowOffset: offset,
 	})
+	return members, total, err
 }
 
 // UpdateMemberRoles changes what a member may do in this workspace.

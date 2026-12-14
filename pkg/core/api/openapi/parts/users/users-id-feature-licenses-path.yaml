@@ -49,3 +49,5 @@ put:
   responses:
     "204":
       description: user feature licenses updated
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

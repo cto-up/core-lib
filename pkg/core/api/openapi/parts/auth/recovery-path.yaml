@@ -53,3 +53,5 @@ get:
                 type: boolean
               message:
                 type: string
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

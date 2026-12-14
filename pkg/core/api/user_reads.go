@@ -8,6 +8,7 @@ import (
 	core "github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/repository/subentity"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
@@ -38,16 +39,21 @@ type listParams struct {
 	Detail *string
 }
 
+const maxUserSearchChars = 200
+
 func (o *userOps) listUsers(c *gin.Context, scope TenantScope, params listParams) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 
+	if params.Q != nil && helpers.AbortIfRefused(c, inputlimit.Text("q", *params.Q, maxUserSearchChars)) {
+		return
+	}
 	target, ok := resolve(c, scope)
 	if !ok {
 		return
 	}
 
 	pagingSQL := helpers.GetPagingSQL(helpers.PagingRequest{
-		MaxPageSize:     50,
+		MaxPageSize:     maxMembersPage,
 		DefaultPage:     1,
 		DefaultPageSize: 10,
 		DefaultSortBy:   "email",

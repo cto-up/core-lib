@@ -2,6 +2,7 @@ package service
 
 import (
 	"net/mail"
+	"net/url"
 	"slices"
 
 	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
@@ -16,6 +17,7 @@ const (
 	maxAboutChars        = 2000
 	maxProfileListItems  = 50
 	maxProfileEntryChars = 100
+	maxPictureURLChars   = 2048
 )
 
 // CheckEmail refuses an address over its limit, or that is not one.
@@ -73,6 +75,12 @@ func CheckProfile(p, current subentity.UserProfile) error {
 			return err
 		}
 	}
+	if err := checkPictureURL("pictureURL", p.PictureURL, current.PictureURL); err != nil {
+		return err
+	}
+	if err := checkPictureURL("backgroundPictureURL", p.BackgroundPictureURL, current.BackgroundPictureURL); err != nil {
+		return err
+	}
 	for _, l := range []struct {
 		field         string
 		list, current []string
@@ -84,6 +92,19 @@ func CheckProfile(p, current subentity.UserProfile) error {
 		if err := checkProfileList(l.field, l.list, l.current); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func checkPictureURL(field, address, current string) error {
+	if address == "" || address == current {
+		return nil
+	}
+	if err := inputlimit.Text(field, address, maxPictureURLChars); err != nil {
+		return err
+	}
+	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" {
+		return inputlimit.InvalidFormatError{Field: field, Rule: "must be an address that starts with https://"}
 	}
 	return nil
 }

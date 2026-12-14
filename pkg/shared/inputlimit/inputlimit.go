@@ -19,6 +19,7 @@ const (
 	CodeInvalidText     = "invalid_text"
 	CodeInvalidFormat   = "invalid_format"
 	CodeRequestTooLarge = "request_too_large"
+	CodeTooLarge        = "too_large"
 )
 
 // TextTooLongError is a text over its limit.
@@ -45,6 +46,21 @@ type TooManyItemsError struct {
 func (e TooManyItemsError) Error() string {
 	return fmt.Sprintf("%s has %s items; the limit is %s. Nothing was saved. %s",
 		e.Field, Thousands(e.Size), Thousands(e.Limit), orDefault(e.Advice, "Send fewer."))
+}
+
+// TooLargeError is a number over its limit.
+type TooLargeError struct {
+	Field       string
+	Size, Limit int
+	// Unit follows the number, as in "days away".
+	Unit string
+	// Advice is the next step.
+	Advice string
+}
+
+func (e TooLargeError) Error() string {
+	return fmt.Sprintf("%s is %s %s; the limit is %s. Nothing was saved. %s",
+		e.Field, Thousands(e.Size), e.Unit, Thousands(e.Limit), e.Advice)
 }
 
 // InvalidFormatError is a text that breaks its field's rule.
@@ -111,12 +127,15 @@ func NoHidden(texts ...string) error {
 func Code(err error) string {
 	var long TextTooLongError
 	var many TooManyItemsError
+	var large TooLargeError
 	var format InvalidFormatError
 	switch {
 	case errors.As(err, &long):
 		return CodeTextTooLong
 	case errors.As(err, &many):
 		return CodeTooManyItems
+	case errors.As(err, &large):
+		return CodeTooLarge
 	case errors.As(err, &format):
 		return CodeInvalidFormat
 	case IsInvalidText(err):

@@ -140,6 +140,16 @@ func (uh *UserAdminHandler) UpdateUserFeatureLicenses(c *gin.Context, userid str
 		}
 	}
 
+	current, err := uh.store.GetUserFeatureLicenses(c, repository.GetUserFeatureLicensesParams{UserID: userid, TenantID: tenantID})
+	if err != nil {
+		logger.Err(err).Msg("Failed to get user feature licenses")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if helpers.AbortIfRefused(c, checkLicenseCodes(req, current)) {
+		return
+	}
+
 	if _, err := uh.store.UpdateUserFeatureLicenses(c, repository.UpdateUserFeatureLicensesParams{
 		UserID:          userid,
 		TenantID:        tenantID,

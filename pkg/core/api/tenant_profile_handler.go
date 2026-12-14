@@ -49,7 +49,16 @@ func (s *TenantHandler) UpdateTenantProfile(ctx *gin.Context) {
 		return
 	}
 
-	_, err := s.store.UpdateTenantProfile(ctx, repository.UpdateTenantProfileParams{
+	tenant, err := s.store.GetTenantByTenantID(ctx, tenantID.(string))
+	if err != nil {
+		ctx.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if helpers.AbortIfRefused(ctx, checkTenantProfile(req, tenant.Profile)) {
+		return
+	}
+
+	_, err = s.store.UpdateTenantProfile(ctx, repository.UpdateTenantProfileParams{
 		TenantID: tenantID.(string),
 		Profile:  req,
 	})

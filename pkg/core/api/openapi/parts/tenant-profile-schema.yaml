@@ -6,8 +6,10 @@ required:
 properties:
   displayName:
     type: string
+    maxLength: 50
   values:
     type: string
+    maxLength: 2000
   lightColors:
     $ref: "./tenant-color-schema.yaml"
   darkColors:

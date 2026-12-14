@@ -116,7 +116,7 @@ paths:
   /api/v1/tenants/{tenantId}/members:
     get:
       summary: List tenant members
-      description: Get all members of a tenant (requires ADMIN role)
+      description: Get the active members of a tenant, 100 a page (requires ADMIN role)
       operationId: listTenantMembers
       tags:
         - Tenant Membership
@@ -128,15 +128,27 @@ paths:
           required: true
           schema:
             type: string
-        - name: status
+        - name: page
           in: query
           schema:
-            type: string
-            enum: [active, pending, suspended, removed]
-            default: active
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
       responses:
         "200":
-          description: List of tenant members
+          description: A page of the active members, the last added first
+          headers:
+            X-Total-Count:
+              description: How many active members there are in all
+              schema:
+                type: integer
           content:
             application/json:
               schema:

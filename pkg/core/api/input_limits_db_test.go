@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -315,7 +316,7 @@ func TestClientApplicationAndTokenTextsAreLimited(t *testing.T) {
 	ctx := context.Background()
 	named := func() map[string]any {
 		return map[string]any{"name": "app", "description": "what it is for", "active": true,
-			"clientApplicationId": uuid.New(), "tokenPrefix": "x", "expiresAt": "2099-01-01T00:00:00Z"}
+			"clientApplicationId": uuid.New(), "tokenPrefix": "x", "expiresAt": time.Now().AddDate(0, 0, 30)}
 	}
 	cases := []limitCase{{field: "name", limit: 100}, {field: "description", limit: 500}}
 

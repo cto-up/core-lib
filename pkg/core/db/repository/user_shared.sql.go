@@ -220,6 +220,24 @@ func (q *Queries) ClearInactivityWarning(ctx context.Context, id string) error {
 	return err
 }
 
+const countTenantMembers = `-- name: CountTenantMembers :one
+SELECT count(*)
+FROM core_user_tenant_memberships
+WHERE tenant_id = $1 AND status = $2
+`
+
+type CountTenantMembersParams struct {
+	TenantID string `json:"tenant_id"`
+	Status   string `json:"status"`
+}
+
+func (q *Queries) CountTenantMembers(ctx context.Context, arg CountTenantMembersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countTenantMembers, arg.TenantID, arg.Status)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countUserTenants = `-- name: CountUserTenants :one
 SELECT COUNT(DISTINCT tenant_id)::int
 FROM core_user_tenant_memberships
@@ -1477,7 +1495,7 @@ WHERE utm.tenant_id = $3
         OR (u.kind = 'agent' AND u.profile->>'name' ILIKE $4::text || '%')
         OR $4 IS NULL
     )
-ORDER BY u.created_at
+ORDER BY u.created_at, u.id
 LIMIT $1
 OFFSET $2
 `
@@ -1564,6 +1582,60 @@ type ListTenantMembersParams struct {
 
 func (q *Queries) ListTenantMembers(ctx context.Context, arg ListTenantMembersParams) ([]CoreUserTenantMembership, error) {
 	rows, err := q.db.Query(ctx, listTenantMembers, arg.TenantID, arg.Status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CoreUserTenantMembership{}
+	for rows.Next() {
+		var i CoreUserTenantMembership
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.TenantID,
+			&i.Status,
+			&i.InvitedBy,
+			&i.InvitedAt,
+			&i.JoinedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Roles,
+			&i.FeatureLicenses,
+			&i.DormantPurgedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenantMembersPage = `-- name: ListTenantMembersPage :many
+SELECT utm.id, utm.user_id, utm.tenant_id, utm.status, utm.invited_by, utm.invited_at, utm.joined_at, utm.created_at, utm.updated_at, utm.roles, utm.feature_licenses, utm.dormant_purged_at
+FROM core_user_tenant_memberships utm
+WHERE utm.tenant_id = $1 AND utm.status = $2
+ORDER BY utm.created_at DESC, utm.id
+LIMIT $4
+OFFSET $3
+`
+
+type ListTenantMembersPageParams struct {
+	TenantID  string `json:"tenant_id"`
+	Status    string `json:"status"`
+	RowOffset int32  `json:"row_offset"`
+	RowLimit  int32  `json:"row_limit"`
+}
+
+func (q *Queries) ListTenantMembersPage(ctx context.Context, arg ListTenantMembersPageParams) ([]CoreUserTenantMembership, error) {
+	rows, err := q.db.Query(ctx, listTenantMembersPage,
+		arg.TenantID,
+		arg.Status,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

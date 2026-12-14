@@ -296,7 +296,9 @@ type UpdateTenantConfigJSONBody struct {
 
 // UpdateMeProfileJSONBody defines parameters for UpdateMeProfile.
 type UpdateMeProfileJSONBody struct {
-	About                *string   `json:"about,omitempty"`
+	About *string `json:"about,omitempty"`
+
+	// BackgroundPictureURL empty, or an address that starts with https://
 	BackgroundPictureURL *string   `json:"backgroundPictureURL,omitempty"`
 	Company              *string   `json:"company,omitempty"`
 	Function             *string   `json:"function,omitempty"`
@@ -306,9 +308,11 @@ type UpdateMeProfileJSONBody struct {
 	IsActingReseller *bool `json:"is_acting_reseller,omitempty"`
 
 	// IsReseller Whether the current tenant is a reseller (read-only, derived from auth claims)
-	IsReseller   *bool     `json:"is_reseller,omitempty"`
-	Name         string    `json:"name"`
-	PhoneNumber  *string   `json:"phoneNumber,omitempty"`
+	IsReseller  *bool   `json:"is_reseller,omitempty"`
+	Name        string  `json:"name"`
+	PhoneNumber *string `json:"phoneNumber,omitempty"`
+
+	// PictureURL empty, or an address that starts with https://
 	PictureURL   *string   `json:"pictureURL,omitempty"`
 	Skills       *[]string `json:"skills,omitempty"`
 	SocialMedias *[]string `json:"socialMedias,omitempty"`
@@ -403,7 +407,7 @@ type ListUsersParams struct {
 	// Page page number
 	Page *int32 `form:"page,omitempty" json:"page,omitempty"`
 
-	// PageSize maximum number of results to return
+	// PageSize maximum number of results to return, 10 by default and 100 at most
 	PageSize *int32 `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
 	// SortBy field to sort by
@@ -412,7 +416,7 @@ type ListUsersParams struct {
 	// Order sort order
 	Order *ListUsersParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Q starts with
+	// Q starts with, 200 characters at most
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Detail basic or full (default to full)
@@ -611,7 +615,7 @@ type ListUsersFromSuperAdminParams struct {
 	// Page page number
 	Page *int32 `form:"page,omitempty" json:"page,omitempty"`
 
-	// PageSize maximum number of results to return
+	// PageSize maximum number of results to return, 10 by default and 100 at most
 	PageSize *int32 `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 
 	// SortBy field to sort by
@@ -620,7 +624,7 @@ type ListUsersFromSuperAdminParams struct {
 	// Order sort order
 	Order *ListUsersFromSuperAdminParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 
-	// Q starts with
+	// Q starts with, 200 characters at most
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 

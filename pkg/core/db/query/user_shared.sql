@@ -76,7 +76,7 @@ WHERE utm.tenant_id = sqlc.arg(tenant_id)
         OR (u.kind = 'agent' AND u.profile->>'name' ILIKE sqlc.narg('search_prefix')::text || '%')
         OR sqlc.narg('search_prefix') IS NULL
     )
-ORDER BY u.created_at
+ORDER BY u.created_at, u.id
 LIMIT $1
 OFFSET $2;
 
@@ -319,6 +319,18 @@ FROM core_user_tenant_memberships utm
 WHERE utm.tenant_id = $1 AND utm.status = $2
 ORDER BY utm.created_at DESC;
 
+-- name: ListTenantMembersPage :many
+SELECT utm.*
+FROM core_user_tenant_memberships utm
+WHERE utm.tenant_id = @tenant_id AND utm.status = @status
+ORDER BY utm.created_at DESC, utm.id
+LIMIT @row_limit
+OFFSET @row_offset;
+
+-- name: CountTenantMembers :one
+SELECT count(*)
+FROM core_user_tenant_memberships
+WHERE tenant_id = $1 AND status = $2;
 
 -- name: ListSharedUsersByRoles :many
 SELECT 

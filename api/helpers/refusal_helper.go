@@ -18,6 +18,7 @@ func AbortIfRefused(c *gin.Context, err error) bool {
 	}
 	var long inputlimit.TextTooLongError
 	var many inputlimit.TooManyItemsError
+	var large inputlimit.TooLargeError
 	var format inputlimit.InvalidFormatError
 	switch {
 	case errors.As(err, &long):
@@ -27,6 +28,10 @@ func AbortIfRefused(c *gin.Context, err error) bool {
 	case errors.As(err, &many):
 		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{
 			"code": code, "message": many.Error(), "field": many.Field, "size": many.Size, "limit": many.Limit,
+		})
+	case errors.As(err, &large):
+		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{
+			"code": code, "message": large.Error(), "field": large.Field, "size": large.Size, "limit": large.Limit,
 		})
 	case errors.As(err, &format):
 		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{

@@ -47,6 +47,15 @@ func (s *TenantHandler) UpdateTenantFeatures(ctx *gin.Context, id uuid.UUID) {
 		return
 	}
 
+	tenant, err := s.store.GetTenantByID(ctx, id)
+	if err != nil {
+		ctx.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if helpers.AbortIfRefused(ctx, checkTenantFeatures(req, tenant.Features)) {
+		return
+	}
+
 	_, err = s.store.UpdateTenantFeatures(ctx, repository.UpdateTenantFeaturesParams{
 		ID:       id,
 		Features: req,
@@ -106,6 +115,10 @@ func (s *TenantHandler) UpdateTenantFeatureLicenses(ctx *gin.Context, id uuid.UU
 			))
 			return
 		}
+	}
+
+	if helpers.AbortIfRefused(ctx, checkLicenseCodes(req, tenant.FeatureLicenses)) {
+		return
 	}
 
 	_, err = s.store.UpdateTenantFeatureLicenses(ctx, repository.UpdateTenantFeatureLicensesParams{

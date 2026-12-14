@@ -104,13 +104,15 @@ func (s *MembershipLifecycleService) Leave(ctx context.Context, userID, tenantID
 	if err := checkReason(req.Reason); err != nil {
 		return core.LeaveTenantResult{}, err
 	}
-	if _, err := s.activeMembership(ctx, userID, tenantID); err != nil {
-		return core.LeaveTenantResult{}, err
-	}
-
 	var decisions []core.LeaveDecision
 	if req.Decisions != nil {
 		decisions = *req.Decisions
+	}
+	if err := inputlimit.Items("decisions", len(decisions), maxDecisions); err != nil {
+		return core.LeaveTenantResult{}, err
+	}
+	if _, err := s.activeMembership(ctx, userID, tenantID); err != nil {
+		return core.LeaveTenantResult{}, err
 	}
 
 	impacts := s.collectImpacts(ctx, userID, tenantID)
@@ -211,7 +213,10 @@ func (s *MembershipLifecycleService) ClosurePreview(ctx context.Context, userID 
 	return out, nil
 }
 
-const maxReasonChars = 500
+const (
+	maxReasonChars = 500
+	maxDecisions   = 200
+)
 
 // checkReason is the rule of every reason for leaving or closing an account.
 func checkReason(reason *string) error {
@@ -231,6 +236,13 @@ func (s *MembershipLifecycleService) ScheduleDeletion(ctx context.Context, userI
 	if err := checkReason(req.Reason); err != nil {
 		return core.AccountDeletion{}, err
 	}
+	decisions := []core.TenantLeaveDecision{}
+	if req.Decisions != nil {
+		decisions = *req.Decisions
+	}
+	if err := inputlimit.Items("decisions", len(decisions), maxDecisions); err != nil {
+		return core.AccountDeletion{}, err
+	}
 	user, err := s.store.GetSharedUserByID(ctx, userID)
 	if err != nil {
 		return core.AccountDeletion{}, err
@@ -248,10 +260,6 @@ func (s *MembershipLifecycleService) ScheduleDeletion(ctx context.Context, userI
 	reason := pgtype.Text{}
 	if req.Reason != nil && *req.Reason != "" {
 		reason = pgtype.Text{String: *req.Reason, Valid: true}
-	}
-	decisions := []core.TenantLeaveDecision{}
-	if req.Decisions != nil {
-		decisions = *req.Decisions
 	}
 	return s.schedule(ctx, user, reason, decisions)
 }

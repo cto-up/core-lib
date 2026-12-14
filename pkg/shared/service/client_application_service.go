@@ -267,6 +267,10 @@ func (s *ClientApplicationService) CreateAPIToken(ctx *gin.Context, clientApplic
 	if err := checkNameAndDescription(name, description, repository.CoreClientApplication{}); err != nil {
 		return "", repository.CoreApiToken{}, err
 	}
+	if expiresInDays > MaxTokenExpiry {
+		return "", repository.CoreApiToken{}, inputlimit.TooLargeError{Field: "expiresAt", Size: expiresInDays,
+			Limit: MaxTokenExpiry, Unit: "days away", Advice: "Choose an earlier date."}
+	}
 
 	var tenantIDParam *string
 	if tenantID != "" {
@@ -300,8 +304,6 @@ func (s *ClientApplicationService) CreateAPIToken(ctx *gin.Context, clientApplic
 	// Set expiry
 	if expiresInDays <= 0 {
 		expiresInDays = DefaultTokenExpiry
-	} else if expiresInDays > MaxTokenExpiry {
-		expiresInDays = MaxTokenExpiry
 	}
 
 	expiryTime := time.Now().AddDate(0, 0, expiresInDays)

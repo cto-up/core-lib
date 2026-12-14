@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/cto-up/core-lib/api/helpers"
 	"github.com/cto-up/core-lib/api/openapi/core"
@@ -292,8 +293,22 @@ func (h *TenantMembershipHandler) mayActOnMember(c *gin.Context, tenantID, userI
 	return true
 }
 
-// ListTenantMembers returns all members of a tenant (requires ADMIN role)
-// GET /api/v1/tenants/{tenantId}/members
+// maxMembersPage is the longest page of members or users.
+const maxMembersPage = 100
+
+func queryInt32(c *gin.Context, name string) *int32 {
+	n, err := strconv.ParseInt(c.Query(name), 10, 32)
+	if err != nil {
+		return nil
+	}
+	v := int32(n)
+	return &v
+}
+
+// ListTenantMembers returns a page of the active members of a tenant (requires ADMIN role)
+// GET /api/v1/tenants/{tenantId}/members?page=1&pageSize=100
+//
+// X-Total-Count says how many there are in all.
 func (h *TenantMembershipHandler) ListTenantMembers(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
 	tenantID, ok := h.managedTenant(c)
@@ -301,15 +316,20 @@ func (h *TenantMembershipHandler) ListTenantMembers(c *gin.Context) {
 		return
 	}
 
-	status := c.DefaultQuery("status", "active")
-	_ = status
-	members, err := h.membershipService.ListMembers(c.Request.Context(), tenantID)
+	paging := helpers.GetPagingSQL(helpers.PagingRequest{
+		MaxPageSize:     maxMembersPage,
+		DefaultPageSize: maxMembersPage,
+		Page:            queryInt32(c, "page"),
+		PageSize:        queryInt32(c, "pageSize"),
+	})
+	members, total, err := h.membershipService.ListMembers(c.Request.Context(), tenantID, paging.PageSize, paging.Offset)
 	if err != nil {
 		logger.Err(err).Msg("Failed to get tenant members")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return
 	}
 
+	c.Header("X-Total-Count", strconv.FormatInt(total, 10))
 	c.JSON(http.StatusOK, members)
 }
 
@@ -335,6 +355,10 @@ func (h *TenantMembershipHandler) InviteUserToTenant(c *gin.Context) {
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+
+	if helpers.AbortIfRefused(c, sharedservice.CheckEmail(req.Email)) {
 		return
 	}
 

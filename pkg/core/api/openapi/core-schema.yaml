@@ -1189,17 +1189,17 @@ components:
       properties:
         code:
           type: string
-          description: text_too_long, too_many_items, invalid_text, invalid_format or request_too_large
+          description: text_too_long, too_many_items, too_large, invalid_text, invalid_format or request_too_large
         message:
           type: string
         field:
           type: string
         size:
           type: integer
-          description: What was sent, in characters or items.
+          description: What was sent, in characters or items, or a number of days for too_large.
         limit:
           type: integer
-          description: In characters or items; in bytes for request_too_large.
+          description: In the unit of size; in bytes for request_too_large.
   responses:
     UnauthorizedError:
       description: Unauthorized - authentication required
