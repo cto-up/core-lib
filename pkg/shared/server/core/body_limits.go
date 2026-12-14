@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"slices"
@@ -62,11 +63,20 @@ func newBodyLimiter(limits BodyLimits) (*bodyLimiter, error) {
 	if limits.Public == 0 {
 		limits.Public = limits.Default
 	}
+	// Copies: LimitBody and LimitUpload add to them.
+	limits.Routes, limits.Uploads = cloned(limits.Routes), cloned(limits.Uploads)
 	l := &bodyLimiter{BodyLimits: limits, coreUploads: coreapi.UploadRoutes()}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		l.appModule = info.Main.Path
 	}
 	return l, nil
+}
+
+func cloned(m map[string]int64) map[string]int64 {
+	if m == nil {
+		return map[string]int64{}
+	}
+	return maps.Clone(m)
 }
 
 // limitOf takes the name of the route's handler, which holds the package it
@@ -145,6 +155,14 @@ func (l *bodyLimiter) check(routes gin.RoutesInfo) error {
 	slices.Sort(unknown)
 	return fmt.Errorf("BodyLimits names routes that do not exist: %s", strings.Join(unknown, ", "))
 }
+
+// LimitBody gives one route its limit, as BodyLimits.Routes does. It is for a
+// route that is only mounted when a feature is on: call it where the route is
+// registered, before serving.
+func (sc *ServerConfig) LimitBody(route string, limit int64) { sc.bodyLimits.Routes[route] = limit }
+
+// LimitUpload is LimitBody for a route that takes a file, as BodyLimits.Uploads.
+func (sc *ServerConfig) LimitUpload(route string, limit int64) { sc.bodyLimits.Uploads[route] = limit }
 
 // CheckBodyLimits fails when BodyLimits names a route that does not exist. An
 // app calls it once every route is registered, and refuses to start on an error.

@@ -218,3 +218,23 @@ func TestLimitOfARouteByTheModuleOfItsHandler(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, l.limitOf(http.MethodPost, "/public-api/v1/form", "main.f"), "no Public means Default")
 }
+
+func TestAnOptionalRouteBringsItsOwnLimit(t *testing.T) {
+	listed := map[string]int64{}
+	sc := testConfig(t, BodyLimits{Default: 1 << 10, Routes: listed})
+	sc.bodyLimits.appModule = "github.com/cto-up/core-lib"
+	sc.Router.POST("/public-api/v1/hook", readBody)
+	sc.Router.POST("/api/v1/sound", readBody)
+	sc.LimitBody("POST /public-api/v1/hook", 2<<20)
+	sc.LimitUpload("POST /api/v1/sound", 3<<20)
+	require.NoError(t, sc.CheckBodyLimits())
+
+	require.Equal(t, http.StatusOK, send(sc.Router, "/public-api/v1/hook", 2<<20, true).Code)
+	requireTooLarge(t, send(sc.Router, "/public-api/v1/hook", 2<<20+1, true), 2<<20)
+	require.Equal(t, http.StatusOK, send(sc.Router, "/api/v1/sound", 3<<20, false).Code)
+	requireTooLarge(t, send(sc.Router, "/api/v1/sound", 3<<20+uploadEnvelope+1, true), 3<<20)
+	require.Empty(t, listed, "the app's own list is not changed")
+
+	sc.LimitBody("POST /api/v1/nowhere", 1)
+	require.ErrorContains(t, sc.CheckBodyLimits(), "POST /api/v1/nowhere")
+}
