@@ -87,7 +87,7 @@ func TestUploadTenantPicture(t *testing.T) {
 		{"truncated RIFF header is refused", pictureCall{"t1", true, "picture", "logo.webp", []byte("RIFF\x00\x00")}, http.StatusBadRequest, "only WebP images are accepted"},
 		{"wrong form field", pictureCall{"t1", true, "file", "logo.webp", webpBytes(2048)}, http.StatusBadRequest, `the form has no "picture" file`},
 		{"6 MB is too large", pictureCall{"t1", true, "picture", "logo.webp", webpBytes(6 << 20)}, http.StatusRequestEntityTooLarge, "the picture exceeds 5 MB"},
-		{"just over 5 MB is too large", pictureCall{"t1", true, "picture", "logo.webp", webpBytes(maxTenantPictureBytes + 1)}, http.StatusRequestEntityTooLarge, "the picture exceeds 5 MB"},
+		{"just over 5 MB is too large", pictureCall{"t1", true, "picture", "logo.webp", webpBytes(maxPictureBytes + 1)}, http.StatusRequestEntityTooLarge, "the picture exceeds 5 MB"},
 		{"non-admin is forbidden", pictureCall{"t1", false, "picture", "logo.webp", webpBytes(2048)}, http.StatusForbidden, ""},
 		{"missing tenant is a 400, not a panic", pictureCall{"", true, "picture", "logo.webp", webpBytes(2048)}, http.StatusBadRequest, "the request names no tenant"},
 	}
@@ -113,7 +113,7 @@ func TestUploadTenantPicture(t *testing.T) {
 
 func TestExactlyFiveMegabytesIsAccepted(t *testing.T) {
 	h := pictureHandler(t)
-	rec := pictureCall{"t1", true, "picture", "logo.webp", webpBytes(maxTenantPictureBytes)}.run(h, (*TenantHandler).UploadTenantLogo)
+	rec := pictureCall{"t1", true, "picture", "logo.webp", webpBytes(maxPictureBytes)}.run(h, (*TenantHandler).UploadTenantLogo)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204 (body %s)", rec.Code, rec.Body.String())
 	}

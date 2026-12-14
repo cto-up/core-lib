@@ -29,3 +29,5 @@ patch:
         application/json:
           schema:
             $ref: "../../core-schema.yaml#/components/schemas/APIToken"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

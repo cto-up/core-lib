@@ -45,3 +45,5 @@ post:
         application/json:
           schema:
             $ref: "../../core-schema.yaml#/components/schemas/LeaveTenantPreview"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

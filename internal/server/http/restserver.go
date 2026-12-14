@@ -62,7 +62,7 @@ func RunRESTServer(ctx context.Context, connPool *pgxpool.Pool, address string, 
 		c.Next()
 	}
 
-	serverConfig := core.NewServerConfig(connPool, cors)
+	serverConfig := core.NewServerConfig(connPool, cors, core.BodyLimits{Default: 1 << 20})
 
 	// Create the connection pool
 	pool, err := pgxpool.New(context.Background(), dbConnection)
@@ -74,6 +74,10 @@ func RunRESTServer(ctx context.Context, connPool *pgxpool.Pool, address string, 
 	// Admin routes group
 	adminGroup := serverConfig.Router.Group("/admin")
 	adminGroup.Use(serverConfig.AuthMiddleware.MiddlewareFunc()) // Don't allow API tokens
+
+	if err := serverConfig.CheckBodyLimits(); err != nil {
+		log.Fatal().Err(err).Msg("Refusing to start")
+	}
 
 	// Run the server in a goroutine so we can listen for ctx cancellation
 	serverErrorChan := make(chan error, 1)

@@ -36,6 +36,9 @@ func (exh *GlobalConfigHandler) AddGlobalConfig(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, "Need to be authenticated")
 		return
 	}
+	if helpers.AbortIfRefused(c, checkConfig(req.Name, req.Value)) {
+		return
+	}
 	globalConfig, err := exh.store.CreateGlobalConfig(c,
 		repository.CreateGlobalConfigParams{
 			UserID: userID.(string),
@@ -56,6 +59,9 @@ func (exh *GlobalConfigHandler) UpdateGlobalConfig(c *gin.Context, id uuid.UUID)
 	var req core.UpdateGlobalConfigJSONBody
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+	if helpers.AbortIfRefused(c, checkConfig(req.Name, req.Value)) {
 		return
 	}
 	_, err := exh.store.UpdateGlobalConfig(c,

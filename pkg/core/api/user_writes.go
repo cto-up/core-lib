@@ -69,6 +69,9 @@ func (o *userOps) addUser(c *gin.Context, scope TenantScope) {
 	silent := req.Silent != nil && *req.Silent
 
 	user, err := o.userService.CreateUser(c, client, target.id, req, nil)
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Msg("Failed to add user")
 		// A duplicate email is a 409 with a code the frontend can act on. The
@@ -127,8 +130,11 @@ func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {
 		return
 	}
 	if err := o.userService.UpdateUser(c, client, target.id, userID, req); err != nil {
+		if helpers.AbortIfRefused(c, err) {
+			return
+		}
 		logger.Err(err).Msg("Failed to update user")
-		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
+		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return
 	}
 	c.Status(http.StatusNoContent)

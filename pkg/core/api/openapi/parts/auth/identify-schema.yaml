@@ -5,6 +5,7 @@ properties:
   email:
     type: string
     format: email
+    maxLength: 254
   returnTo:
     type: string
     maxLength: 2048

@@ -41,8 +41,6 @@ var (
 // action shares. accountWide adds the other-tenants rule. The caller stops
 // when it returns false.
 func (o *userOps) memberInScope(c *gin.Context, scope TenantScope, userID string, accountWide bool) (scoped, bool) {
-	logger := util.GetLoggerFromCtx(c.Request.Context())
-
 	if !o.refuseSelf(c, userID, "Use your own Organizations page for your own data") {
 		return scoped{}, false
 	}
@@ -57,45 +55,53 @@ func (o *userOps) memberInScope(c *gin.Context, scope TenantScope, userID string
 		c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("a tenant is required"))
 		return scoped{}, false
 	}
+	return target, o.mayActOnMember(c, target.id, userID, accountWide)
+}
+
+// mayActOnMember reports whether to continue: the person is an active member
+// of the tenant and does not outrank the caller. accountWide, for an action
+// that reaches beyond the tenant, also refuses a member of other tenants.
+func (o *userOps) mayActOnMember(c *gin.Context, tenantID, userID string, accountWide bool) bool {
+	logger := util.GetLoggerFromCtx(c.Request.Context())
 
 	isMember, err := o.store.IsUserMemberOfTenant(c, repository.IsUserMemberOfTenantParams{
-		UserID: userID, TenantID: target.id,
+		UserID: userID, TenantID: tenantID,
 	})
 	if err != nil {
 		logger.Err(err).Msg("failed to check user membership")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-		return scoped{}, false
+		return false
 	}
 	if !isMember {
 		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found in this tenant"))
-		return scoped{}, false
+		return false
 	}
-	if !o.refuseIfTargetOutranks(c, target.id, userID) {
-		return scoped{}, false
+	if !o.refuseIfTargetOutranks(c, tenantID, userID) {
+		return false
 	}
 	if !o.refuseIfAgentUser(c, userID) {
-		return scoped{}, false
+		return false
 	}
 	if !o.refuseIfPlatformAdmin(c, userID) {
-		return scoped{}, false
+		return false
 	}
 
 	if accountWide && !auth.IsSuperAdmin(c) {
-		err := access.CheckUserNotActiveInOtherTenants(c, o.store, userID, target.id)
+		err := access.CheckUserNotActiveInOtherTenants(c, o.store, userID, tenantID)
 		var blocked *access.ErrUserActiveInOtherTenants
 		switch {
 		case errors.As(err, &blocked):
 			// Names of the other organizations stay out: they are not this
 			// tenant's to know.
 			c.JSON(http.StatusConflict, core.MemberActionRefusal{Reason: core.MemberOfOtherTenants, Message: msgOtherTenants})
-			return scoped{}, false
+			return false
 		case err != nil:
 			logger.Err(err).Msg("failed to check active tenant memberships")
 			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-			return scoped{}, false
+			return false
 		}
 	}
-	return target, true
+	return true
 }
 
 // refuseIfAgentUser reports whether to continue: an agent user has no personal
@@ -189,6 +195,9 @@ func (o *userOps) leaveTenantForMember(c *gin.Context, scope TenantScope, userID
 
 	lifecycle := o.lifecycle()
 	if _, err := lifecycle.Leave(c.Request.Context(), userID, target.id, req); err != nil {
+		if helpers.AbortIfRefused(c, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, service.ErrNoActiveMembership):
 			c.JSON(http.StatusNotFound, helpers.ErrorResponse(err))
@@ -237,6 +246,9 @@ func (o *userOps) scheduleMemberAccountDeletion(c *gin.Context, scope TenantScop
 	}
 
 	status, err := o.lifecycle().ScheduleDeletionByAdmin(c.Request.Context(), userID, closure)
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrDeletionScheduled) {
 			c.JSON(http.StatusConflict, core.MemberActionRefusal{Reason: core.DeletionAlreadyScheduled, Message: msgScheduled})

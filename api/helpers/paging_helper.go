@@ -1,6 +1,10 @@
 package helpers
 
-import sqlservice "github.com/cto-up/core-lib/pkg/shared/sql"
+import (
+	"math"
+
+	sqlservice "github.com/cto-up/core-lib/pkg/shared/sql"
+)
 
 type PagingRequest struct {
 	Page            *int32 `form:"page" binding:"required,min=1"`
@@ -17,18 +21,14 @@ type PagingRequest struct {
 func GetPagingSQL(pagingRequest PagingRequest) sqlservice.PagingSQL {
 
 	pageSize := pagingRequest.DefaultPageSize
-	if pagingRequest.PageSize != nil {
-		if *pagingRequest.PageSize > pagingRequest.MaxPageSize {
-			pageSize = pagingRequest.MaxPageSize
-		} else {
-			pageSize = *pagingRequest.PageSize
-		}
+	if pagingRequest.PageSize != nil && *pagingRequest.PageSize > 0 {
+		pageSize = min(*pagingRequest.PageSize, pagingRequest.MaxPageSize)
 	}
 
 	// Calculate offset based on page number
 	offset := int32(0)
 	if pagingRequest.Page != nil && *pagingRequest.Page > 1 {
-		offset = pageSize * (*pagingRequest.Page - 1)
+		offset = int32(min(int64(pageSize)*int64(*pagingRequest.Page-1), math.MaxInt32))
 	}
 
 	sortBy := pagingRequest.DefaultSortBy

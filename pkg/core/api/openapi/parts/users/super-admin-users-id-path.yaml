@@ -49,6 +49,8 @@ put:
   responses:
     "204":
       description: user updated
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"
 delete:
   description: deletes a single user based on the ID supplied
   operationId: deleteUserFromSuperAdmin

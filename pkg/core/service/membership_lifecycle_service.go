@@ -12,6 +12,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/mailer"
 	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
@@ -100,6 +101,9 @@ func (s *MembershipLifecycleService) LeavePreview(ctx context.Context, userID, t
 func (s *MembershipLifecycleService) Leave(ctx context.Context, userID, tenantID string, req core.LeaveTenantRequest) (core.LeaveTenantResult, error) {
 	logger := util.GetLoggerFromCtx(ctx)
 
+	if err := checkReason(req.Reason); err != nil {
+		return core.LeaveTenantResult{}, err
+	}
 	if _, err := s.activeMembership(ctx, userID, tenantID); err != nil {
 		return core.LeaveTenantResult{}, err
 	}
@@ -207,10 +211,26 @@ func (s *MembershipLifecycleService) ClosurePreview(ctx context.Context, userID 
 	return out, nil
 }
 
+const maxReasonChars = 500
+
+// checkReason is the rule of every reason for leaving or closing an account.
+func checkReason(reason *string) error {
+	if reason == nil {
+		return nil
+	}
+	if err := inputlimit.NoHidden(*reason); err != nil {
+		return err
+	}
+	return inputlimit.Text("reason", *reason, maxReasonChars)
+}
+
 // ScheduleDeletion closes the account across every tenant — as a date, not as a
 // deletion. Nothing is destroyed here: the grace period is what makes an account
 // takeover non-destructive and a change of mind cheap.
 func (s *MembershipLifecycleService) ScheduleDeletion(ctx context.Context, userID string, req core.AccountDeletionRequest) (core.AccountDeletion, error) {
+	if err := checkReason(req.Reason); err != nil {
+		return core.AccountDeletion{}, err
+	}
 	user, err := s.store.GetSharedUserByID(ctx, userID)
 	if err != nil {
 		return core.AccountDeletion{}, err
@@ -253,6 +273,9 @@ type AdminClosure struct {
 // holder is emailed the date so they can keep the account the usual way.
 func (s *MembershipLifecycleService) ScheduleDeletionByAdmin(ctx context.Context, userID string, closure AdminClosure) (core.AccountDeletion, error) {
 	logger := util.GetLoggerFromCtx(ctx)
+	if err := checkReason(&closure.Reason); err != nil {
+		return core.AccountDeletion{}, err
+	}
 
 	user, err := s.store.GetSharedUserByID(ctx, userID)
 	if err != nil {

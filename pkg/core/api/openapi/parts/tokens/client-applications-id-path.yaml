@@ -41,6 +41,8 @@ put:
         application/json:
           schema:
             $ref: "../../core-schema.yaml#/components/schemas/ClientApplication"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"
 delete:
   description: Deletes a client application
   operationId: deleteClientApplication

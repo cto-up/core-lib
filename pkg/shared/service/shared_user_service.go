@@ -111,6 +111,12 @@ func (uh *SharedUserService) CreateUser(c context.Context, authClient auth.AuthC
 	}
 
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if err := CheckEmail(req.Email); err != nil {
+		return user, err
+	}
+	if err := checkPersonName(req.Name, ""); err != nil {
+		return user, err
+	}
 
 	tx, err := uh.store.ConnPool.Begin(c)
 	if err != nil {
@@ -150,12 +156,11 @@ func (uh *SharedUserService) CreateUser(c context.Context, authClient auth.AuthC
 
 	strategy := uh.getStrategy(tenantId)
 	user, err = strategy.CreateUser(c, authClient, qtx, userRecord, req, password)
-	if err != nil {
-		return user, err
+	if err == nil {
+		err = tx.Commit(c)
 	}
-
-	err = tx.Commit(c)
 	if err != nil {
+		undoIdentity(c, authClient, userRecord.UID)
 		return user, err
 	}
 
@@ -167,6 +172,18 @@ func (uh *SharedUserService) CreateUser(c context.Context, authClient auth.AuthC
 	}
 
 	return user, err
+}
+
+// undoIdentity deletes the identity a failed CreateUser made, which would keep
+// its address from ever signing up again. The request may be over by now.
+func undoIdentity(c context.Context, authClient auth.AuthClient, uid string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c), 10*time.Second)
+	defer cancel()
+	if err := authClient.DeleteUser(ctx, uid); err != nil {
+		logger := util.GetLoggerFromCtx(c)
+		logger.Err(err).Str("identity_id", uid).
+			Msg("could not delete the identity of a user the database refused; it is orphaned and its address cannot sign up")
+	}
 }
 
 // attachGlobalRolesToExistingUser handles the global "add user" case where the
@@ -236,13 +253,27 @@ func mergeRoleStrings(existing, additions []string) []string {
 }
 
 func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string, req core.UpdateUserJSONRequestBody) error {
-	if err := RefuseAgentUser(c, uh.store, req.Id); err != nil {
+	// The account is the one in the address, never the one the body names.
+	req.Id = userId
+	if err := RefuseAgentUser(c, uh.store, userId); err != nil {
 		return err
 	}
 	if tenantId != "" {
 		if err := validateTenantScopedRoles(req.Roles); err != nil {
 			return err
 		}
+	}
+	current, err := uh.store.GetSharedUserByID(c, req.Id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if req.Email != "" && req.Email != current.Email.String {
+		if err := CheckEmail(req.Email); err != nil {
+			return err
+		}
+	}
+	if err := checkPersonName(req.Name, current.Profile.Name); err != nil {
+		return err
 	}
 
 	tx, err := uh.store.ConnPool.Begin(c)
@@ -264,9 +295,14 @@ func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClie
 }
 
 func (uh *SharedUserService) UpdateUserProfileInDatabase(ctx context.Context, tenantId string, userID string, req subentity.UserProfile) error {
-	strategy := uh.getStrategy(tenantId)
-	err := strategy.UpdateSharedProfile(ctx, uh.store, userID, req)
-	return err
+	current, err := uh.store.GetSharedUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err := CheckProfile(req, current.Profile); err != nil {
+		return err
+	}
+	return uh.getStrategy(tenantId).UpdateSharedProfile(ctx, uh.store, userID, req)
 }
 
 func (uh *SharedUserService) DeleteUser(c *gin.Context, authClient auth.AuthClient, userId string) error {

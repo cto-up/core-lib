@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -221,5 +223,37 @@ func TestAccessLogRedactsCredentialsInTheURL(t *testing.T) {
 		})
 		assert.Equal(t, want, line.URL, raw)
 		assert.NotContains(t, line.URL, "SECRET", raw)
+	}
+}
+
+func TestACallersRequestIDIsKeptOnlyWhenItFits(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(RequestIDMiddleware())
+	var used string
+	r.GET("/x", func(c *gin.Context) {
+		used = c.GetString(string(util.RequestIDKey))
+		c.Status(http.StatusNoContent)
+	})
+	for sent, kept := range map[string]bool{
+		strings.Repeat("a", 64): true,
+		"Req_1.2-3":             true,
+		strings.Repeat("a", 65): false,
+		"two words":             false,
+		`a"b`:                   false,
+		"é":                     false,
+		"":                      false,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("X-Request-ID", sent)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusNoContent, w.Code, sent)
+		require.Equal(t, used, w.Header().Get("X-Request-ID"), "the answer carries the id really used")
+		if kept {
+			require.Equal(t, sent, used)
+			continue
+		}
+		require.Len(t, used, 36, "a new id in place of %q", sent)
 	}
 }

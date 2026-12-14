@@ -1,5 +1,5 @@
 post:
-  description: Import users from CSV file
+  description: Imports users from a CSV file of at most 1 MiB and 1,000 rows. The answer is a stream of progress messages; the last one lists the errors.
   operationId: ImportUsersFromAdmin
   requestBody:
     description: CSV file containing user data
@@ -44,3 +44,7 @@ post:
                     error:
                       type: string
                       description: Error message
+    "413":
+      $ref: "../../core-schema.yaml#/components/responses/RequestTooLarge"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"

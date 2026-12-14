@@ -19,3 +19,5 @@ post:
       description: Invalid input
     "403":
       description: Sign up not allowed for this tenant
+    "422":
+      $ref: "../core-schema.yaml#/components/responses/InputRefused"

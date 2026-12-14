@@ -3,10 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/cto-up/core-lib/pkg/shared/auth"
@@ -197,6 +195,9 @@ func (s *UserHandler) UpdateMeProfile(ctx *gin.Context) {
 	req.TimeZone, req.TimeZoneAutomatic = "", nil
 
 	err := s.userService.UpdateUserProfileInDatabase(ctx, tenantID, authUserID.(string), req)
+	if helpers.AbortIfRefused(ctx, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Msg("Error updating user profile in database")
 		ctx.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
@@ -258,68 +259,22 @@ func timeZoneError(ctx *gin.Context, err error) {
 }
 
 func (s *UserHandler) UploadProfilePicture(c *gin.Context) {
-	logger := util.GetLoggerFromCtx(c.Request.Context())
-
-	// Get the file from the request
-	file, err := c.FormFile("file")
+	userID := c.GetString(auth.AUTH_USER_ID)
+	if userID == "" {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, helpers.ErrorStringResponse("Not authenticated"))
+		return
+	}
+	data, err := readPictureField(c, "file", "PNG", "JPEG", "WebP")
 	if err != nil {
-		logger.Err(err).Msg("Failed to get file from request")
-		c.AbortWithStatus(http.StatusBadRequest)
+		refusePicture(c, err)
 		return
 	}
-
-	// Save the file to a temporary location
-	tmpFile, err := os.CreateTemp("", file.Filename)
-	if err != nil {
-		logger.Err(err).Msg("Failed to create temporary file")
-		c.AbortWithStatus(http.StatusInternalServerError)
+	if err := s.fileService.SaveFile(c, data, getProfilePictureFilePath(userID)); err != nil {
+		logger := util.GetLoggerFromCtx(c.Request.Context())
+		logger.Err(err).Msg("Failed to save the profile picture")
+		c.AbortWithStatusJSON(http.StatusInternalServerError, helpers.ErrorStringResponse("Unable to save the file"))
 		return
 	}
-	defer func() {
-		tmpFile.Close()
-		err = os.Remove(tmpFile.Name())
-		if err != nil {
-			logger.Error().Msg(err.Error())
-		}
-	}()
-
-	// Retrieve file information
-	//extension := filepath.Ext(file.Filename)
-	// Generate random file name for the new uploaded file so it doesn't override the old file with same name
-	//newFileName := uuid.New().String() + extension
-	userId, exist := c.Get(auth.AUTH_USER_ID)
-	if !exist {
-		if err != nil {
-			logger.Err(err).Msg("User not authenticated")
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-	}
-	newFilePath := getProfilePictureFilePath(userId)
-
-	fileContent, err := file.Open()
-	if err != nil {
-		logger.Err(err).Msg("Failed to open file")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-	byteContainer, err := io.ReadAll(fileContent) // you may want to handle the error
-	if err != nil {
-		logger.Err(err).Msg("Failed to read file content")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
-	// The file is received, so let's save it
-	if err := s.fileService.SaveFile(c, byteContainer, newFilePath); err != nil {
-		logger.Err(err).Msg("Failed to save file")
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-			"message": "Unable to save the file",
-		})
-		return
-	}
-
-	// File saved successfully. Return proper result
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Your file has been successfully uploaded.",
 	})
@@ -330,6 +285,10 @@ func (s *UserHandler) GetProfilePicture(c *gin.Context, userId string, params co
 
 	s.fileService.GetFile(c, filePath)
 }
+
+// passwordResetSent answers a known, an unknown and a throttled address alike,
+// so the form never tells whether an account exists.
+var passwordResetSent = gin.H{"message": "Password reset email sent"}
 
 func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
@@ -347,6 +306,9 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		return
 	}
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if helpers.AbortIfRefused(c, access.CheckEmail(req.Email)) {
+		return
+	}
 	if !uh.guardPublicMail(c, req.Proof, req.Email, false) {
 		return
 	}
@@ -364,6 +326,18 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		return
 	}
 
+	allowed, err := claimPublicEmailSend(c, uh.store, publicEmailPasswordReset, c.GetString(auth.AUTH_TENANT_ID_KEY), req.Email)
+	if err != nil {
+		logger.Err(err).Msg("Failed to check the password reset throttle")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	if !allowed {
+		logger.Warn().Msg("Password reset email throttled")
+		c.JSON(http.StatusOK, passwordResetSent)
+		return
+	}
+
 	err = resetPasswordRequest(c, baseAuthClient, url, req.Email)
 	if errors.Is(err, mailer.ErrSuppressed) || errors.Is(err, mailer.ErrSenderStopped) {
 		// The answer an unknown address gets.
@@ -374,7 +348,7 @@ func (uh *UserHandler) ResetPasswordRequest(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Password reset email sent"})
+	c.JSON(http.StatusOK, passwordResetSent)
 }
 
 // signupAuthClient is the auth client of the request's tenant; either lookup
@@ -392,6 +366,21 @@ func (uh *UserHandler) signupAuthClient(c *gin.Context) (auth.AuthClient, bool) 
 		return nil, false
 	}
 	return client, true
+}
+
+// signupProfile is what the sign-up form says of the person.
+func signupProfile(req core.NewSignUp) subentity.UserProfile {
+	profile := subentity.UserProfile{Name: req.Name}
+	if req.PhoneNumber != nil {
+		profile.PhoneNumber = *req.PhoneNumber
+	}
+	if req.Function != nil {
+		profile.Function = *req.Function
+	}
+	if req.Company != nil {
+		profile.Company = *req.Company
+	}
+	return profile
 }
 
 func (uh *UserHandler) Signup(c *gin.Context) {
@@ -424,7 +413,13 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if !uh.guardPublicMail(c, req.Proof, strings.ToLower(strings.TrimSpace(string(req.Email))), true) {
+	profile := signupProfile(req)
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if helpers.AbortIfRefused(c, access.CheckEmail(email)) ||
+		helpers.AbortIfRefused(c, access.CheckProfile(profile, subentity.UserProfile{})) {
+		return
+	}
+	if !uh.guardPublicMail(c, req.Proof, email, true) {
 		return
 	}
 	welcomeURL, err := getWelcomeEmailURL(c, tenant.Subdomain)
@@ -451,7 +446,13 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 			// Case 3: already a member. Don't leak this via the response, but
 			// send an email to the real owner so a confused/legit user gets a
 			// helpful nudge (sign in or reset password).
-			mailErr := sendAlreadyRegisteredEmail(c, baseAuthClient, welcomeURL, req.Email, tenant.Name)
+			// A throttled one is answered as if it had left.
+			allowed, mailErr := claimPublicEmailSend(c, uh.store, publicEmailSignup, tenantID.(string), email)
+			if allowed {
+				mailErr = sendAlreadyRegisteredEmail(c, baseAuthClient, welcomeURL, req.Email, tenant.Name)
+			} else if mailErr == nil {
+				logger.Warn().Msg("Already-registered email throttled")
+			}
 			if mailErr != nil {
 				logger.Err(mailErr).Msg("Failed to send already-registered email")
 			}
@@ -488,16 +489,6 @@ func (uh *UserHandler) Signup(c *gin.Context) {
 	}
 	// Update profile with extra signup fields (phoneNumber, function, company)
 	if req.PhoneNumber != nil || req.Function != nil || req.Company != nil {
-		profile := user.Profile
-		if req.PhoneNumber != nil {
-			profile.PhoneNumber = *req.PhoneNumber
-		}
-		if req.Function != nil {
-			profile.Function = *req.Function
-		}
-		if req.Company != nil {
-			profile.Company = *req.Company
-		}
 		if updateErr := uh.userService.UpdateUserProfileInDatabase(c, tenantID.(string), user.ID, profile); updateErr != nil {
 			logger.Err(updateErr).Msg("Failed to update profile with signup fields")
 		}
@@ -715,6 +706,9 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": "Signup not allowed"})
 		return
 	}
+	if helpers.AbortIfRefused(c, access.CheckEmail(string(req.Email))) {
+		return
+	}
 	if !uh.guardPublicMail(c, req.Proof, string(req.Email), true) {
 		return
 	}
@@ -738,7 +732,7 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 	// Only the mail is throttled, and only once the account it points at
 	// exists: a step that fails must not use up the slot of the retry.
 	mayEmail := func() bool {
-		allowed, err := claimSignupEmailSend(c, uh.store, tenantID.(string), string(req.Email))
+		allowed, err := claimPublicEmailSend(c, uh.store, publicEmailSignup, tenantID.(string), string(req.Email))
 		if err != nil {
 			logger.Err(err).Msg("Failed to check the sign-up email throttle")
 			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
@@ -755,7 +749,7 @@ func (uh *UserHandler) IdentifyUser(c *gin.Context) {
 	if err != nil {
 		newUserReq := core.NewUser{
 			Email: string(req.Email),
-			Name:  string(req.Email), // Default name to email
+			Name:  access.FitPersonName(string(req.Email)), // Default name to email
 			Roles: []core.Role{core.USER},
 		}
 		user, err := uh.userService.CreateUser(c, baseAuthClient, tenantID.(string), newUserReq, nil)
@@ -904,7 +898,7 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 		if _, createErr := uh.store.CreateSharedUser(c, repository.CreateSharedUserParams{
 			ID:      token.UID,
 			Email:   email,
-			Profile: subentity.UserProfile{Name: name},
+			Profile: subentity.UserProfile{Name: access.FitPersonName(name)},
 		}); createErr != nil {
 			logger.Err(createErr).Str("user_id", token.UID).Msg("Social sign-in: failed to create user row")
 			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(createErr))

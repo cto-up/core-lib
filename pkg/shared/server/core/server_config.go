@@ -52,6 +52,8 @@ type ServerConfig struct {
 	// calls to WrapAuthMiddleware mutate authSlot.inner and are seen by every
 	// registered route (core + module). See WrapAuthMiddleware.
 	authSlot *authMiddlewareSlot
+
+	bodyLimits *bodyLimiter
 }
 
 // authMiddlewareSlot is a mutable container for the core-lib auth middleware.
@@ -102,9 +104,11 @@ func RegisterOuterMiddleware(mw ...gin.HandlerFunc) {
 	outerMiddlewares = append(outerMiddlewares, mw...)
 }
 
-func NewServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, additionalChecks ...checks.Check) *ServerConfig {
+// NewServerConfig builds the router every route of the app is registered on.
+// The app calls CheckBodyLimits once they all are.
+func NewServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, limits BodyLimits, additionalChecks ...checks.Check) *ServerConfig {
 	serverConfigOnce.Do(func() {
-		serverConfigInstance = initializeServerConfig(connPool, cors, additionalChecks...)
+		serverConfigInstance = initializeServerConfig(connPool, cors, limits, additionalChecks...)
 	})
 	return serverConfigInstance
 }
@@ -120,7 +124,7 @@ func setupHealthCheck(router *gin.Engine, defaultChecks ...checks.Check) {
 	healthcheck.New(router, config.DefaultConfig(), allChecks)
 }
 
-func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, additionalChecks ...checks.Check) *ServerConfig {
+func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, limits BodyLimits, additionalChecks ...checks.Check) *ServerConfig {
 	coreStore := db.NewStore(connPool)
 
 	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
@@ -192,6 +196,14 @@ func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, additi
 	router.Use(gin.Recovery())
 	router.Use(cors)
 
+	// Under cors, so a browser can read the refusal; before any route, so every
+	// one is covered.
+	bodyLimits, err := newBodyLimiter(limits)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Refusing to start")
+	}
+	router.Use(bodyLimits.handle)
+
 	// Prometheus scrape endpoint (roadmap 020, Tier 1.1). Mounted on the app's
 	// own listener, which is published to 127.0.0.1 only and is not proxied by
 	// nginx, so it is unreachable from the internet; Prometheus reaches it over
@@ -199,7 +211,7 @@ func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, additi
 	// shadowed by a catch-all route.
 	observability.MountMetricsEndpoint(router)
 
-	err := connPool.Ping(context.Background())
+	err = connPool.Ping(context.Background())
 	if err != nil {
 		log.Err(err).Msg("Ping DB failed")
 	}
@@ -351,5 +363,6 @@ func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, additi
 		AuthMiddleware:   authMiddleware,
 		APIOptions:       apiOptions,
 		authSlot:         authSlot,
+		bodyLimits:       bodyLimits,
 	}
 }

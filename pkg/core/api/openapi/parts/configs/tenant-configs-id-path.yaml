@@ -41,6 +41,8 @@ put:
         application/json:
           schema:
             $ref: "./config-schema.yaml"
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"
 delete:
   description: deletes a single tenant config based on the ID supplied
   operationId: deleteTenantConfig

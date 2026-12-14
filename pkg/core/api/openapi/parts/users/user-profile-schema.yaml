@@ -4,32 +4,44 @@ required:
 properties:
   name:
     type: string
+    maxLength: 100
   title:
     type: string
+    maxLength: 100
   about:
     type: string
+    maxLength: 2000
   pictureURL:
     type: string
   backgroundPictureURL:
     type: string
   socialMedias:
     type: array
+    maxItems: 50
     items:
       type: string
+      maxLength: 100
   interests:
     type: array
+    maxItems: 50
     items:
       type: string
+      maxLength: 100
   skills:
     type: array
+    maxItems: 50
     items:
       type: string
+      maxLength: 100
   phoneNumber:
     type: string
+    maxLength: 30
   function:
     type: string
+    maxLength: 100
   company:
     type: string
+    maxLength: 100
   timeZone:
     type: string
     readOnly: true

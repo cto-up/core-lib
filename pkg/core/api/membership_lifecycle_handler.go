@@ -72,6 +72,9 @@ func (h *MembershipLifecycleHandler) LeaveTenant(c *gin.Context) {
 	}
 
 	result, err := h.service.Leave(c.Request.Context(), userID, tenantID, req)
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrNoActiveMembership):
@@ -143,6 +146,9 @@ func (h *MembershipLifecycleHandler) ScheduleMyAccountDeletion(c *gin.Context) {
 	}
 
 	status, err := h.service.ScheduleDeletion(c.Request.Context(), userID, req)
+	if helpers.AbortIfRefused(c, err) {
+		return
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrConfirmEmailMismatch):

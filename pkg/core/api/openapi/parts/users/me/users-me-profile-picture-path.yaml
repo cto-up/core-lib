@@ -1,8 +1,8 @@
 post:
-  description: Upload user profile picture
+  description: Replaces the caller's profile picture. The bytes must be PNG, JPEG or WebP, at most 5 MB.
   operationId: UploadProfilePicture
   requestBody:
-    description: User to add to the store
+    description: The picture
     required: true
     content:
       multipart/form-data:
@@ -19,3 +19,7 @@ post:
         application/json:
           schema:
             $ref: "../../../core-schema.yaml#/components/schemas/User"
+    "400":
+      $ref: "../../../core-schema.yaml#/components/responses/TenantPictureRejected"
+    "413":
+      $ref: "../../../core-schema.yaml#/components/responses/TenantPictureTooLarge"

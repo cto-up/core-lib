@@ -59,6 +59,8 @@ put:
       description: Forbidden
     "404":
       description: Translation not found
+    "422":
+      $ref: "../../core-schema.yaml#/components/responses/InputRefused"
 
 delete:
   description: Deletes a translation
