@@ -1,8 +1,7 @@
 package core
 
 import (
-	"fmt"
-	"github.com/cto-up/core-lib/pkg/shared/config"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,11 +10,16 @@ import (
 	"github.com/cto-up/core-lib/api/helpers"
 	"github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	"github.com/cto-up/core-lib/pkg/shared/config"
+	"github.com/cto-up/core-lib/pkg/shared/inputlimit"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
 	ory "github.com/ory/kratos-client-go"
 	"github.com/rs/zerolog/log"
 )
+
+// The flow id and the token of a link are under 100 characters each.
+const maxRecoveryValueChars = 200
 
 type RecoveryHandler struct {
 	kratosPublicURL string
@@ -89,12 +93,20 @@ func (h *RecoveryHandler) HandleRecovery(c *gin.Context, params core.HandleRecov
 	flowID := params.Flow
 	token := params.Token
 
+	if helpers.AbortIfRefused(c, errors.Join(
+		inputlimit.Text("flow", flowID, maxRecoveryValueChars),
+		inputlimit.Text("token", token, maxRecoveryValueChars),
+	)) {
+		return
+	}
+
 	// Construct the Kratos recovery URL, with /admin/ prefix when applicable
 	kratosPath := "/self-service/recovery"
 	if isAdminParticuleRequest(c) {
 		kratosPath = "/admin/self-service/recovery"
 	}
-	kratosURL := fmt.Sprintf("%s%s?flow=%s&token=%s", h.kratosPublicURL, kratosPath, flowID, token)
+	query := url.Values{"flow": {flowID}, "token": {token}}
+	kratosURL := h.kratosPublicURL + kratosPath + "?" + query.Encode()
 
 	// Create HTTP client that doesn't follow redirects
 	client := &http.Client{
