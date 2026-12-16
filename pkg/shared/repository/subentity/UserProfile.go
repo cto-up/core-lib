@@ -14,4 +14,6 @@ type UserProfile struct {
 	Company              string   `json:"company"`
 	TimeZone             string   `json:"timeZone,omitempty"`
 	TimeZoneAutomatic    *bool    `json:"timeZoneAutomatic,omitempty"`
+	Theme                string   `json:"theme,omitempty"`
+	Locale               string   `json:"locale,omitempty"`
 }

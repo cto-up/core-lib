@@ -500,6 +500,18 @@ components:
         automatic:
           type: boolean
           description: Whether the zone the browser reports replaces the stored one
+    MePreferences:
+      type: object
+      description: The user's theme and interface language, on every device. An omitted field is left as stored.
+      properties:
+        theme:
+          type: string
+          enum: [light, dark, system]
+        locale:
+          type: string
+          maxLength: 10
+          pattern: "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+          description: A language tag, e.g. fr or en-US; at most 10 characters
     UserActionSchema:
       $ref: "./parts/users/user-action-schema.yaml"
 

@@ -1,0 +1,26 @@
+put:
+  description: |
+    Saves the user's theme and interface language on their profile, so they
+    follow the user to every device. An omitted field is left as stored.
+  operationId: updateMePreferences
+  tags:
+    - me
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: "../../../core-schema.yaml#/components/schemas/MePreferences"
+  responses:
+    "200":
+      description: The stored preferences
+      content:
+        application/json:
+          schema:
+            $ref: "../../../core-schema.yaml#/components/schemas/MePreferences"
+    "400":
+      description: invalid_preference, naming the field, the value sent and what is allowed; nothing is written
+      content:
+        application/json:
+          schema:
+            $ref: "../../../core-schema.yaml#/components/schemas/ErrorSchema"

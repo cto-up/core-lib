@@ -28,6 +28,7 @@ type UserService interface {
 	// Time zone (office#304)
 	DetectTimeZone(ctx context.Context, userID string, timeZone string) error
 	SetTimeZone(ctx context.Context, userID string, timeZone *string, automatic bool) (core.MeTimeZone, error)
+	SetPreferences(ctx context.Context, userID string, p core.MePreferences) (core.MePreferences, error)
 	// ZonesOf maps each given user with a known time zone to it; users without one are absent.
 	ZonesOf(ctx context.Context, tenantID string, userIDs []string) (map[string]string, error)
 
@@ -101,6 +102,8 @@ func (uh *BaseUserService) GetUserByID(c context.Context, id string) (core.User,
 			Company:              &dbUser.Profile.Company,
 			TimeZone:             nonEmpty(dbUser.Profile.TimeZone),
 			TimeZoneAutomatic:    dbUser.Profile.TimeZoneAutomatic,
+			Theme:                profileTheme(dbUser.Profile.Theme),
+			Locale:               nonEmpty(dbUser.Profile.Locale),
 		},
 		Roles:     convertToRoleDTOs(dbUser.Roles),
 		CreatedAt: &dbUser.CreatedAt,

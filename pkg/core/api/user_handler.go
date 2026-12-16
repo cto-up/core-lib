@@ -191,8 +191,9 @@ func (s *UserHandler) UpdateMeProfile(ctx *gin.Context) {
 		return
 	}
 
-	// The zone is written only through /me/time-zone.
+	// The zone is written only through /me/time-zone, theme and locale through /me/preferences.
 	req.TimeZone, req.TimeZoneAutomatic = "", nil
+	req.Theme, req.Locale = "", ""
 
 	err := s.userService.UpdateUserProfileInDatabase(ctx, tenantID, authUserID.(string), req)
 	if helpers.AbortIfRefused(ctx, err) {
@@ -243,6 +244,35 @@ func (s *UserHandler) UpdateMeTimeZone(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, zone)
+}
+
+// (PUT /api/v1/me/preferences)
+func (s *UserHandler) UpdateMePreferences(ctx *gin.Context) {
+	userID := ctx.GetString(auth.AUTH_USER_ID)
+	if userID == "" {
+		ctx.JSON(http.StatusBadRequest, "Not Authenticated")
+		return
+	}
+	var req core.UpdateMePreferencesJSONRequestBody
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, helpers.ErrorResponse(err))
+		return
+	}
+	saved, err := s.userService.SetPreferences(ctx, userID, req)
+	var refused access.PreferenceError
+	switch {
+	case errors.As(err, &refused):
+		ctx.JSON(http.StatusBadRequest, gin.H{"code": "invalid_preference", "message": refused.Error(),
+			"field": refused.Field, "value": refused.Value, "allowed": refused.Allowed})
+	case errors.Is(err, pgx.ErrNoRows):
+		ctx.JSON(http.StatusNotFound, helpers.ErrorResponse(err))
+	case err != nil:
+		logger := util.GetLoggerFromCtx(ctx.Request.Context())
+		logger.Err(err).Msg("Error writing the preferences")
+		ctx.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+	default:
+		ctx.JSON(http.StatusOK, saved)
+	}
 }
 
 func timeZoneError(ctx *gin.Context, err error) {

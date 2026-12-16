@@ -260,3 +260,36 @@ func Test_UpdateProfile_WithoutStoredZoneAddsNone(t *testing.T) {
 	require.Empty(t, zone)
 	require.Nil(t, automatic)
 }
+
+// office#908: theme and locale are written only by SetSharedPreferences, and
+// a profile save, shared or isolated, keeps them.
+func Test_UpdateProfile_KeepsPreferences(t *testing.T) {
+	ctx := context.Background()
+	tenantID := testutils.RandomTenant()
+	user := createRandomUser(tenantID, t)
+	saved, err := testStore.SetSharedPreferences(ctx, repository.SetSharedPreferencesParams{
+		ID: user.ID, Theme: pgtype.Text{String: "dark", Valid: true}, Locale: pgtype.Text{String: "fr", Valid: true},
+	})
+	require.NoError(t, err)
+	require.Equal(t, repository.SetSharedPreferencesRow{Theme: "dark", Locale: "fr"}, saved)
+
+	kept, err := testStore.SetSharedPreferences(ctx, repository.SetSharedPreferencesParams{
+		ID: user.ID, Locale: pgtype.Text{String: "en-US", Valid: true},
+	})
+	require.NoError(t, err)
+	require.Equal(t, repository.SetSharedPreferencesRow{Theme: "dark", Locale: "en-US"}, kept, "an omitted theme is left as stored")
+
+	_, err = testStore.UpdateSharedProfile(ctx, repository.UpdateSharedProfileParams{
+		ID: user.ID, Profile: subentity.UserProfile{Name: "Ada", Theme: "light", Locale: "de"},
+	})
+	require.NoError(t, err)
+	_, err = testStore.UpdateProfileByTenant(ctx, repository.UpdateProfileByTenantParams{
+		ID: user.ID, TenantID: tenantID, Profile: subentity.UserProfile{Name: "Ada L."},
+	})
+	require.NoError(t, err)
+	got, err := testStore.GetUserByTenantByID(ctx, repository.GetUserByTenantByIDParams{TenantID: tenantID, ID: user.ID})
+	require.NoError(t, err)
+	require.Equal(t, "Ada L.", got.Profile.Name)
+	require.Equal(t, "dark", got.Profile.Theme)
+	require.Equal(t, "en-US", got.Profile.Locale)
+}

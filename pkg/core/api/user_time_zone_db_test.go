@@ -35,6 +35,8 @@ func meAs(t *testing.T, uh *UserHandler, userID string) meCall {
 			uh.DetectMeTimeZone(c)
 		case "set":
 			uh.UpdateMeTimeZone(c)
+		case "preferences":
+			uh.UpdateMePreferences(c)
 		case "save-profile":
 			uh.UpdateMeProfile(c)
 		case "profile":

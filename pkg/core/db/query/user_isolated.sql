@@ -29,7 +29,8 @@ RETURNING *;
 -- name: UpdateProfileByTenant :one
 UPDATE core_users
 SET profile = $1 || jsonb_strip_nulls(jsonb_build_object(
-      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic'))
+      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic',
+      'theme', profile->'theme', 'locale', profile->'locale'))
 WHERE id = $2
 AND tenant_id = sqlc.arg(tenant_id)::text
 RETURNING id

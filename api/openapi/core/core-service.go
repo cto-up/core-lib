@@ -36,6 +36,13 @@ const (
 	ListTenantConfigsParamsOrderDesc ListTenantConfigsParamsOrder = "desc"
 )
 
+// Defines values for UpdateMeProfileJSONBodyTheme.
+const (
+	Dark   UpdateMeProfileJSONBodyTheme = "dark"
+	Light  UpdateMeProfileJSONBodyTheme = "light"
+	System UpdateMeProfileJSONBodyTheme = "system"
+)
+
 // Defines values for ListTranslationsParamsOrder.
 const (
 	ListTranslationsParamsOrderAsc  ListTranslationsParamsOrder = "asc"
@@ -308,7 +315,10 @@ type UpdateMeProfileJSONBody struct {
 	IsActingReseller *bool `json:"is_acting_reseller,omitempty"`
 
 	// IsReseller Whether the current tenant is a reseller (read-only, derived from auth claims)
-	IsReseller  *bool   `json:"is_reseller,omitempty"`
+	IsReseller *bool `json:"is_reseller,omitempty"`
+
+	// Locale Interface language tag; set through /api/v1/me/preferences, ignored by profile saves
+	Locale      *string `json:"locale,omitempty"`
 	Name        string  `json:"name"`
 	PhoneNumber *string `json:"phoneNumber,omitempty"`
 
@@ -317,6 +327,9 @@ type UpdateMeProfileJSONBody struct {
 	Skills       *[]string `json:"skills,omitempty"`
 	SocialMedias *[]string `json:"socialMedias,omitempty"`
 
+	// Theme Set through /api/v1/me/preferences, ignored by profile saves
+	Theme *UpdateMeProfileJSONBodyTheme `json:"theme,omitempty"`
+
 	// TimeZone IANA time zone name; set through /api/v1/me/time-zone, ignored by profile saves
 	TimeZone *string `json:"timeZone,omitempty"`
 
@@ -324,6 +337,9 @@ type UpdateMeProfileJSONBody struct {
 	TimeZoneAutomatic *bool   `json:"timeZoneAutomatic,omitempty"`
 	Title             *string `json:"title,omitempty"`
 }
+
+// UpdateMeProfileJSONBodyTheme defines parameters for UpdateMeProfile.
+type UpdateMeProfileJSONBodyTheme string
 
 // UploadProfilePictureMultipartBody defines parameters for UploadProfilePicture.
 type UploadProfilePictureMultipartBody struct {
@@ -682,6 +698,9 @@ type AddTenantConfigJSONRequestBody AddTenantConfigJSONBody
 // UpdateTenantConfigJSONRequestBody defines body for UpdateTenantConfig for application/json ContentType.
 type UpdateTenantConfigJSONRequestBody UpdateTenantConfigJSONBody
 
+// UpdateMePreferencesJSONRequestBody defines body for UpdateMePreferences for application/json ContentType.
+type UpdateMePreferencesJSONRequestBody = MePreferences
+
 // UpdateMeProfileJSONRequestBody defines body for UpdateMeProfile for application/json ContentType.
 type UpdateMeProfileJSONRequestBody UpdateMeProfileJSONBody
 
@@ -906,6 +925,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/me/feature-licenses)
 	GetMyFeatureLicenses(c *gin.Context)
+
+	// (PUT /api/v1/me/preferences)
+	UpdateMePreferences(c *gin.Context)
 
 	// (GET /api/v1/me/profile)
 	GetMeProfile(c *gin.Context)
@@ -2366,6 +2388,19 @@ func (siw *ServerInterfaceWrapper) GetMyFeatureLicenses(c *gin.Context) {
 	}
 
 	siw.Handler.GetMyFeatureLicenses(c)
+}
+
+// UpdateMePreferences operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMePreferences(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateMePreferences(c)
 }
 
 // GetMeProfile operation middleware
@@ -5147,6 +5182,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/me/email-verification/resend", wrapper.ResendEmailVerification)
 	router.GET(options.BaseURL+"/api/v1/me/email-verification/status", wrapper.GetMyEmailVerificationStatus)
 	router.GET(options.BaseURL+"/api/v1/me/feature-licenses", wrapper.GetMyFeatureLicenses)
+	router.PUT(options.BaseURL+"/api/v1/me/preferences", wrapper.UpdateMePreferences)
 	router.GET(options.BaseURL+"/api/v1/me/profile", wrapper.GetMeProfile)
 	router.PUT(options.BaseURL+"/api/v1/me/profile", wrapper.UpdateMeProfile)
 	router.POST(options.BaseURL+"/api/v1/me/profile/picture", wrapper.UploadProfilePicture)

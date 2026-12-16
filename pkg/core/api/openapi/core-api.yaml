@@ -103,6 +103,8 @@ paths:
     $ref: "./parts/users/me/users-me-time-zone-detected-path.yaml"
   /api/v1/me/time-zone:
     $ref: "./parts/users/me/users-me-time-zone-path.yaml"
+  /api/v1/me/preferences:
+    $ref: "./parts/users/me/users-me-preferences-path.yaml"
   /api/v1/me/feature-licenses:
     $ref: "./parts/users/me/users-me-feature-licenses-path.yaml"
 

@@ -108,6 +108,13 @@ const (
 	MailSenderStoppedReasonPerson     MailSenderStoppedReason = "person"
 )
 
+// Defines values for MePreferencesTheme.
+const (
+	MePreferencesThemeDark   MePreferencesTheme = "dark"
+	MePreferencesThemeLight  MePreferencesTheme = "light"
+	MePreferencesThemeSystem MePreferencesTheme = "system"
+)
+
 // Defines values for MemberActionRefusalReason.
 const (
 	DeletionAlreadyScheduled MemberActionRefusalReason = "deletion_already_scheduled"
@@ -155,6 +162,13 @@ const (
 const (
 	DISABLED      UserActionSchemaName = "DISABLED"
 	EMAILVERIFIED UserActionSchemaName = "EMAIL_VERIFIED"
+)
+
+// Defines values for UserProfileSchemaTheme.
+const (
+	UserProfileSchemaThemeDark   UserProfileSchemaTheme = "dark"
+	UserProfileSchemaThemeLight  UserProfileSchemaTheme = "light"
+	UserProfileSchemaThemeSystem UserProfileSchemaTheme = "system"
 )
 
 // APIToken defines model for APIToken.
@@ -648,6 +662,16 @@ type MailSenderGroup struct {
 	Name string `json:"name"`
 	Sent int64  `json:"sent"`
 }
+
+// MePreferences The user's theme and interface language, on every device. An omitted field is left as stored.
+type MePreferences struct {
+	// Locale A language tag, e.g. fr or en-US; at most 10 characters
+	Locale *string             `json:"locale,omitempty"`
+	Theme  *MePreferencesTheme `json:"theme,omitempty"`
+}
+
+// MePreferencesTheme defines model for MePreferences.Theme.
+type MePreferencesTheme string
 
 // MeTimeZone defines model for MeTimeZone.
 type MeTimeZone struct {
@@ -1343,7 +1367,10 @@ type UserProfileSchema struct {
 	IsActingReseller *bool `json:"is_acting_reseller,omitempty"`
 
 	// IsReseller Whether the current tenant is a reseller (read-only, derived from auth claims)
-	IsReseller  *bool   `json:"is_reseller,omitempty"`
+	IsReseller *bool `json:"is_reseller,omitempty"`
+
+	// Locale Interface language tag; set through /api/v1/me/preferences, ignored by profile saves
+	Locale      *string `json:"locale,omitempty"`
 	Name        string  `json:"name"`
 	PhoneNumber *string `json:"phoneNumber,omitempty"`
 
@@ -1352,6 +1379,9 @@ type UserProfileSchema struct {
 	Skills       *[]string `json:"skills,omitempty"`
 	SocialMedias *[]string `json:"socialMedias,omitempty"`
 
+	// Theme Set through /api/v1/me/preferences, ignored by profile saves
+	Theme *UserProfileSchemaTheme `json:"theme,omitempty"`
+
 	// TimeZone IANA time zone name; set through /api/v1/me/time-zone, ignored by profile saves
 	TimeZone *string `json:"timeZone,omitempty"`
 
@@ -1359,6 +1389,9 @@ type UserProfileSchema struct {
 	TimeZoneAutomatic *bool   `json:"timeZoneAutomatic,omitempty"`
 	Title             *string `json:"title,omitempty"`
 }
+
+// UserProfileSchemaTheme Set through /api/v1/me/preferences, ignored by profile saves
+type UserProfileSchemaTheme string
 
 // InputRefused defines model for InputRefused.
 type InputRefused = InputRefusal

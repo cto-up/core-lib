@@ -54,6 +54,15 @@ properties:
     type: boolean
     readOnly: true
     description: Whether the browser's zone replaces timeZone; absent means automatic
+  theme:
+    type: string
+    readOnly: true
+    enum: [light, dark, system]
+    description: Set through /api/v1/me/preferences, ignored by profile saves
+  locale:
+    type: string
+    readOnly: true
+    description: Interface language tag; set through /api/v1/me/preferences, ignored by profile saves
   is_reseller:
     type: boolean
     description: Whether the current tenant is a reseller (read-only, derived from auth claims)

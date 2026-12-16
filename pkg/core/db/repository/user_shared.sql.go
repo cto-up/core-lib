@@ -2051,6 +2051,35 @@ func (q *Queries) ScheduleUserDeletion(ctx context.Context, arg ScheduleUserDele
 	return i, err
 }
 
+const setSharedPreferences = `-- name: SetSharedPreferences :one
+UPDATE core_users
+SET profile = COALESCE(profile, '{}'::jsonb)
+           || jsonb_strip_nulls(jsonb_build_object(
+                'theme', $1::text, 'locale', $2::text))
+WHERE id = $3
+RETURNING COALESCE(profile->>'theme', '')::text AS theme,
+          COALESCE(profile->>'locale', '')::text AS locale
+`
+
+type SetSharedPreferencesParams struct {
+	Theme  pgtype.Text `json:"theme"`
+	Locale pgtype.Text `json:"locale"`
+	ID     string      `json:"id"`
+}
+
+type SetSharedPreferencesRow struct {
+	Theme  string `json:"theme"`
+	Locale string `json:"locale"`
+}
+
+// An omitted preference is left as stored (office#908).
+func (q *Queries) SetSharedPreferences(ctx context.Context, arg SetSharedPreferencesParams) (SetSharedPreferencesRow, error) {
+	row := q.db.QueryRow(ctx, setSharedPreferences, arg.Theme, arg.Locale, arg.ID)
+	var i SetSharedPreferencesRow
+	err := row.Scan(&i.Theme, &i.Locale)
+	return i, err
+}
+
 const setSharedTimeZone = `-- name: SetSharedTimeZone :one
 UPDATE core_users
 SET profile = COALESCE(profile, '{}'::jsonb)
@@ -2113,7 +2142,8 @@ func (q *Queries) TouchSharedUserLastSeen(ctx context.Context, id string) error 
 const updateSharedProfile = `-- name: UpdateSharedProfile :one
 UPDATE core_users
 SET profile = $1 || jsonb_strip_nulls(jsonb_build_object(
-      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic'))
+      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic',
+      'theme', profile->'theme', 'locale', profile->'locale'))
 WHERE core_users.id = $2
 RETURNING id
 `
@@ -2123,8 +2153,8 @@ type UpdateSharedProfileParams struct {
 	ID      string                `json:"id"`
 }
 
-// The time-zone keys are written only by the time-zone queries below: a
-// profile save keeps the stored ones.
+// The time-zone, theme and locale keys are written only by their own queries
+// below: a profile save keeps the stored ones.
 func (q *Queries) UpdateSharedProfile(ctx context.Context, arg UpdateSharedProfileParams) (string, error) {
 	row := q.db.QueryRow(ctx, updateSharedProfile, arg.Profile, arg.ID)
 	var id string

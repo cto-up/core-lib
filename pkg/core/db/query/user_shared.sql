@@ -137,11 +137,12 @@ FROM new_user
 CROSS JOIN new_membership;
 
 -- name: UpdateSharedProfile :one
--- The time-zone keys are written only by the time-zone queries below: a
--- profile save keeps the stored ones.
+-- The time-zone, theme and locale keys are written only by their own queries
+-- below: a profile save keeps the stored ones.
 UPDATE core_users
 SET profile = $1 || jsonb_strip_nulls(jsonb_build_object(
-      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic'))
+      'timeZone', profile->'timeZone', 'timeZoneAutomatic', profile->'timeZoneAutomatic',
+      'theme', profile->'theme', 'locale', profile->'locale'))
 WHERE core_users.id = $2
 RETURNING id;
 
@@ -161,6 +162,16 @@ SET profile = COALESCE(profile, '{}'::jsonb)
 WHERE id = sqlc.arg(id)
 RETURNING COALESCE(profile->>'timeZone', '')::text AS time_zone,
           (profile->>'timeZoneAutomatic')::boolean AS automatic;
+
+-- name: SetSharedPreferences :one
+-- An omitted preference is left as stored (office#908).
+UPDATE core_users
+SET profile = COALESCE(profile, '{}'::jsonb)
+           || jsonb_strip_nulls(jsonb_build_object(
+                'theme', sqlc.narg(theme)::text, 'locale', sqlc.narg(locale)::text))
+WHERE id = sqlc.arg(id)
+RETURNING COALESCE(profile->>'theme', '')::text AS theme,
+          COALESCE(profile->>'locale', '')::text AS locale;
 
 -- name: ListSharedTimeZones :many
 SELECT id, (profile->>'timeZone')::text AS time_zone
