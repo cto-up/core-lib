@@ -15,6 +15,15 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 )
 
+func pictureForm(field string, file []byte) (*bytes.Buffer, string) {
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	part, _ := mw.CreateFormFile(field, "me.png")
+	_, _ = part.Write(file)
+	_ = mw.Close()
+	return &form, mw.FormDataContentType()
+}
+
 func TestUploadProfilePicture(t *testing.T) {
 	sized := func(head string, size int) []byte { return append([]byte(head), make([]byte, size-len(head))...) }
 	const png, jpeg = "\x89PNG\r\n\x1a\n", "\xff\xd8\xff\xe0"
@@ -36,15 +45,11 @@ func TestUploadProfilePicture(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &UserHandler{fileService: pictureHandler(t).FileService}
-			var form bytes.Buffer
-			mw := multipart.NewWriter(&form)
-			part, _ := mw.CreateFormFile(tt.field, "me.png")
-			_, _ = part.Write(tt.file)
-			_ = mw.Close()
+			form, contentType := pictureForm(tt.field, tt.file)
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/me/profile/picture", &form)
-			c.Request.Header.Set("Content-Type", mw.FormDataContentType())
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/me/profile/picture", form)
+			c.Request.Header.Set("Content-Type", contentType)
 			c.Set(auth.AUTH_USER_ID, "u1")
 			h.UploadProfilePicture(c)
 			c.Writer.WriteHeaderNow()

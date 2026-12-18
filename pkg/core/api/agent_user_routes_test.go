@@ -24,5 +24,5 @@ func TestAgentUserRoutesAreOpenToACustomerAdmin(t *testing.T) {
 			require.True(t, strings.HasPrefix(route.Path, "/api/v1/users/agents"), "%s %s", route.Method, route.Path)
 		}
 	}
-	require.Equal(t, 3, found)
+	require.Equal(t, 5, found)
 }

@@ -450,6 +450,11 @@ type ListUsersParamsOrder string
 // ListUsersParamsScope defines parameters for ListUsers.
 type ListUsersParamsScope string
 
+// UploadAgentUserPictureMultipartBody defines parameters for UploadAgentUserPicture.
+type UploadAgentUserPictureMultipartBody struct {
+	File *openapi_types.File `json:"file,omitempty"`
+}
+
 // CheckUserExistsParams defines parameters for CheckUserExists.
 type CheckUserExistsParams struct {
 	// Email Email address to check
@@ -743,6 +748,9 @@ type AddUserJSONRequestBody = NewUser
 // CreateAgentUserJSONRequestBody defines body for CreateAgentUser for application/json ContentType.
 type CreateAgentUserJSONRequestBody = NewAgentUser
 
+// UploadAgentUserPictureMultipartRequestBody defines body for UploadAgentUserPicture for multipart/form-data ContentType.
+type UploadAgentUserPictureMultipartRequestBody UploadAgentUserPictureMultipartBody
+
 // ImportUsersFromAdminMultipartRequestBody defines body for ImportUsersFromAdmin for multipart/form-data ContentType.
 type ImportUsersFromAdminMultipartRequestBody ImportUsersFromAdminMultipartBody
 
@@ -1021,6 +1029,12 @@ type ServerInterface interface {
 
 	// (DELETE /api/v1/users/agents/{id})
 	DeleteAgentUser(c *gin.Context, id string)
+
+	// (DELETE /api/v1/users/agents/{id}/picture)
+	DeleteAgentUserPicture(c *gin.Context, id string)
+
+	// (POST /api/v1/users/agents/{id}/picture)
+	UploadAgentUserPicture(c *gin.Context, id string)
 
 	// (GET /api/v1/users/by-email/{email})
 	GetUserByEmail(c *gin.Context, email string)
@@ -3080,6 +3094,54 @@ func (siw *ServerInterfaceWrapper) DeleteAgentUser(c *gin.Context) {
 	}
 
 	siw.Handler.DeleteAgentUser(c, id)
+}
+
+// DeleteAgentUserPicture operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAgentUserPicture(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteAgentUserPicture(c, id)
+}
+
+// UploadAgentUserPicture operation middleware
+func (siw *ServerInterfaceWrapper) UploadAgentUserPicture(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UploadAgentUserPicture(c, id)
 }
 
 // GetUserByEmail operation middleware
@@ -5214,6 +5276,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/users/agents", wrapper.ListAgentUsers)
 	router.POST(options.BaseURL+"/api/v1/users/agents", wrapper.CreateAgentUser)
 	router.DELETE(options.BaseURL+"/api/v1/users/agents/:id", wrapper.DeleteAgentUser)
+	router.DELETE(options.BaseURL+"/api/v1/users/agents/:id/picture", wrapper.DeleteAgentUserPicture)
+	router.POST(options.BaseURL+"/api/v1/users/agents/:id/picture", wrapper.UploadAgentUserPicture)
 	router.GET(options.BaseURL+"/api/v1/users/by-email/:email", wrapper.GetUserByEmail)
 	router.GET(options.BaseURL+"/api/v1/users/check", wrapper.CheckUserExists)
 	router.POST(options.BaseURL+"/api/v1/users/import", wrapper.ImportUsersFromAdmin)

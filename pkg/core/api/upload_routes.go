@@ -5,6 +5,7 @@ package core
 func UploadRoutes() map[string]bool {
 	return map[string]bool{
 		"POST /api/v1/me/profile/picture":                true,
+		"POST /api/v1/users/agents/:id/picture":          true,
 		"POST /api/v1/tenant/pictures/logo":              true,
 		"POST /api/v1/tenant/pictures/background":        true,
 		"POST /api/v1/tenant/pictures/background-mobile": true,

@@ -1,0 +1,47 @@
+post:
+  description: Replaces the agent user's profile picture. The bytes must be PNG, JPEG or WebP, at most 5 MB.
+  operationId: uploadAgentUserPicture
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  requestBody:
+    description: The picture
+    required: true
+    content:
+      multipart/form-data:
+        schema:
+          type: object
+          properties:
+            file:
+              type: string
+              format: binary
+  responses:
+    "200":
+      description: stored; GetProfilePicture serves it
+    "400":
+      $ref: "../../core-schema.yaml#/components/responses/TenantPictureRejected"
+    "403":
+      description: the caller does not administer this organization
+    "404":
+      description: no such agent user in this organization
+    "413":
+      $ref: "../../core-schema.yaml#/components/responses/TenantPictureTooLarge"
+delete:
+  description: Removes the agent user's profile picture, if it has one.
+  operationId: deleteAgentUserPicture
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    "204":
+      description: no picture is stored
+    "403":
+      description: the caller does not administer this organization
+    "404":
+      description: no such agent user in this organization

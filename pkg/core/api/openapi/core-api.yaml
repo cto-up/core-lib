@@ -230,6 +230,8 @@ paths:
     $ref: "./parts/admin/agent-users-path.yaml"
   /api/v1/users/agents/{id}:
     $ref: "./parts/admin/agent-users-id-path.yaml"
+  /api/v1/users/agents/{id}/picture:
+    $ref: "./parts/admin/agent-users-id-picture-path.yaml"
 
   # Email delivery log (ADR 090): tenant ADMIN rows, SUPER_ADMIN counts
   /admin-api/v1/email-deliveries:

@@ -34,6 +34,7 @@ func (agentWorldProvider) GetAuthClientForSubdomain(context.Context, string) (au
 
 // office#520: an administrator adds an AI agent as a member.
 func TestAgentUsers_Integration(t *testing.T) {
+	pictureHandler(t) // stores files in memory
 	store := testutils.NewTestStore(t)
 	ctx := context.Background()
 	for _, id := range []string{"t1", "t2"} {
@@ -162,12 +163,64 @@ func TestAgentUsers_Integration(t *testing.T) {
 		assert.Len(t, list("t1"), sharedservice.MaxAgentUsers)
 	})
 
+	t.Run("its picture: an administrator of its organization, and no person's", func(t *testing.T) {
+		send := func(role core.Role, tenant, method, id string, file []byte) *httptest.ResponseRecorder {
+			form, contentType := pictureForm("file", file)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(method, "/api/v1/users/agents/"+id+"/picture", form)
+			c.Request.Header.Set("Content-Type", contentType)
+			c.Set(auth.AUTH_USER_ID, "boss")
+			c.Set(auth.AUTH_TENANT_ID_KEY, tenant)
+			c.Set(auth.AUTH_CLAIMS, map[string]interface{}{string(role): true})
+			if method == http.MethodPost {
+				agents.UploadAgentUserPicture(c, id)
+			} else {
+				agents.DeleteAgentUserPicture(c, id)
+			}
+			c.Writer.WriteHeaderNow()
+			return w
+		}
+		stored := func(id string) bool {
+			ok, err := agents.files.FileExists(ctx, getProfilePictureFilePath(id))
+			require.NoError(t, err)
+			return ok
+		}
+		_, err := store.ConnPool.Exec(ctx, `WITH u AS (INSERT INTO core_users (id, profile) VALUES ('ada', '{"name":"Ada"}') RETURNING id)
+			INSERT INTO core_user_tenant_memberships (user_id, tenant_id, roles, status, joined_at) SELECT id, 't1', ARRAY['USER'], 'active', NOW() FROM u`)
+		require.NoError(t, err)
+		png := func(size int) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, size-8)...) }
+
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			assert.Equal(t, http.StatusForbidden, send(core.USER, "t1", method, agent.Id, png(99)).Code)
+			assert.Equal(t, http.StatusNotFound, send(core.CUSTOMERADMIN, "t2", method, agent.Id, png(99)).Code)
+			assert.Equal(t, http.StatusNotFound, send(core.CUSTOMERADMIN, "t1", method, "ada", png(99)).Code)
+		}
+		assert.Equal(t, http.StatusRequestEntityTooLarge, send(core.CUSTOMERADMIN, "t1", http.MethodPost, agent.Id, png(maxPictureBytes+1)).Code)
+		assert.Equal(t, http.StatusBadRequest, send(core.CUSTOMERADMIN, "t1", http.MethodPost, agent.Id, []byte("GIF89a")).Code)
+		assert.False(t, stored(agent.Id))
+		assert.False(t, stored("ada"))
+
+		w := send(core.CUSTOMERADMIN, "t1", http.MethodPost, agent.Id, png(maxPictureBytes))
+		assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.True(t, stored(agent.Id))
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, send(core.CUSTOMERADMIN, "t1", http.MethodDelete, agent.Id, nil).Code)
+			assert.False(t, stored(agent.Id))
+		}
+		// Left in place: deleting the agent user removes it.
+		assert.Equal(t, http.StatusOK, send(core.CUSTOMERADMIN, "t1", http.MethodPost, agent.Id, png(99)).Code)
+	})
+
 	t.Run("deleted from its own organization only, and its keys go", func(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, call(core.CUSTOMERADMIN, "t2", "DELETE", "/agent-users/"+agent.Id, "").Code)
 		assert.Empty(t, revoked)
 		assert.Equal(t, http.StatusNoContent, call(core.CUSTOMERADMIN, "t1", "DELETE", "/agent-users/"+agent.Id, "").Code)
 		assert.Equal(t, []string{"t1/" + agent.Id}, revoked)
 		assert.Len(t, list("t1"), sharedservice.MaxAgentUsers-1)
+		pictured, err := agents.files.FileExists(ctx, getProfilePictureFilePath(agent.Id))
+		require.NoError(t, err)
+		assert.False(t, pictured)
 		kept, err := store.GetSharedUserByID(ctx, agent.Id)
 		require.NoError(t, err)
 		assert.Equal(t, "Sales agents", kept.Profile.Name)

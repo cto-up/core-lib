@@ -294,12 +294,18 @@ func (s *UserHandler) UploadProfilePicture(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, helpers.ErrorStringResponse("Not authenticated"))
 		return
 	}
+	storeProfilePicture(c, s.fileService, userID)
+}
+
+// storeProfilePicture saves the form's picture as the one of a person or an
+// agent user the caller was found to be allowed to change, and answers.
+func storeProfilePicture(c *gin.Context, files *fileservice.FileService, userID string) {
 	data, err := readPictureField(c, "file", "PNG", "JPEG", "WebP")
 	if err != nil {
 		refusePicture(c, err)
 		return
 	}
-	if err := s.fileService.SaveFile(c, data, getProfilePictureFilePath(userID)); err != nil {
+	if err := files.SaveFile(c, data, getProfilePictureFilePath(userID)); err != nil {
 		logger := util.GetLoggerFromCtx(c.Request.Context())
 		logger.Err(err).Msg("Failed to save the profile picture")
 		c.AbortWithStatusJSON(http.StatusInternalServerError, helpers.ErrorStringResponse("Unable to save the file"))

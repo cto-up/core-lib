@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/cto-up/core-lib/api/openapi/core"
 	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
+	fileservice "github.com/cto-up/core-lib/pkg/shared/fileservice"
 	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 )
 
@@ -17,10 +19,11 @@ import (
 // the organization on the host.
 type AgentUserHandler struct {
 	agents *sharedservice.AgentUserService
+	files  *fileservice.FileService
 }
 
 func NewAgentUserHandler(store *db.Store) *AgentUserHandler {
-	return &AgentUserHandler{agents: sharedservice.NewAgentUserService(store)}
+	return &AgentUserHandler{agents: sharedservice.NewAgentUserService(store), files: fileservice.NewFileService()}
 }
 
 // ListAgentUsers implements core.ServerInterface.
@@ -70,7 +73,56 @@ func (h *AgentUserHandler) DeleteAgentUser(c *gin.Context, id string) {
 		writeAgentUserError(c, err)
 		return
 	}
+	if err := h.removePicture(c, id); err != nil {
+		logCtxErr(c, err).Msg("the deleted agent user's picture is still stored")
+	}
 	c.Status(http.StatusNoContent)
+}
+
+// UploadAgentUserPicture implements core.ServerInterface.
+func (h *AgentUserHandler) UploadAgentUserPicture(c *gin.Context, id string) {
+	if h.administersAgent(c, id) {
+		storeProfilePicture(c, h.files, id)
+	}
+}
+
+// DeleteAgentUserPicture implements core.ServerInterface.
+func (h *AgentUserHandler) DeleteAgentUserPicture(c *gin.Context, id string) {
+	if !h.administersAgent(c, id) {
+		return
+	}
+	if err := h.removePicture(c, id); err != nil {
+		writeAgentUserError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// administersAgent answers the request itself when false. A person's id is no
+// agent user: nobody changes a person's picture here.
+func (h *AgentUserHandler) administersAgent(c *gin.Context, id string) bool {
+	tenantID, ok := administeredTenant(c)
+	if !ok {
+		return false
+	}
+	agents, err := h.agents.List(c, tenantID)
+	if err == nil && !slices.ContainsFunc(agents, func(a sharedservice.AgentUser) bool { return a.ID == id }) {
+		err = sharedservice.ErrAgentUserNotFound
+	}
+	if err != nil {
+		writeAgentUserError(c, err)
+		return false
+	}
+	return true
+}
+
+func (h *AgentUserHandler) removePicture(c *gin.Context, id string) error {
+	path := getProfilePictureFilePath(id)
+	stored, err := h.files.FileExists(c, path)
+	if err != nil || !stored {
+		return err
+	}
+	return h.files.DeleteFile(c, path)
 }
 
 // administeredTenant is the host's tenant when the caller administers it. A
