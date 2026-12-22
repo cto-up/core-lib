@@ -56,7 +56,10 @@ func (d *decidingContributor) LeaveImpacts(_ context.Context, userID, _ string) 
 	if userID != d.userID {
 		return nil, nil
 	}
-	return []core.LeaveImpact{{Key: "test.ownedThings", Severity: core.Decision, Actions: &[]core.LeaveImpactActions{"keep"}}}, nil
+	return []core.LeaveImpact{{
+		Key: "test.ownedThings", Severity: core.Decision, Actions: &[]core.LeaveImpactActions{"transfer", "keep"},
+		Targets: &[]core.LeaveTarget{{UserId: "single", Name: "Single"}},
+	}}, nil
 }
 func (d *decidingContributor) ApplyLeaveDecisions(_ context.Context, userID, _ string, decisions []core.LeaveDecision) error {
 	if userID == d.userID {
@@ -232,6 +235,14 @@ func TestAdminActsOnAMembersDataRights_Integration(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &preview))
 		assert.False(t, preview.CanLeaveNow, "the member's decision is the admin's to answer")
 		require.Len(t, preview.Impacts, 1)
+
+		w = call(tenantAdminOfT1, http.MethodPost, `{"decisions":[{"key":"test.ownedThings","action":"transfer","targetUserId":"multi"}]}`,
+			func(c *gin.Context) { adminH.LeaveTenantForMember(c, "leaver") })
+		require.Equal(t, http.StatusConflict, w.Code, "a target the module does not offer is refused")
+		var current core.LeaveTenantPreview
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &current))
+		assert.Equal(t, "single", (*current.Impacts[0].Targets)[0].UserId, "with who can be chosen")
+		assert.Empty(t, contributor.applied)
 
 		w = call(tenantAdminOfT1, http.MethodPost, "", func(c *gin.Context) { adminH.LeaveTenantForMember(c, "leaver") })
 		require.Equal(t, http.StatusConflict, w.Code, "an unanswered decision blocks")

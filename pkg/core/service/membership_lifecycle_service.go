@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,7 +80,10 @@ func (s *MembershipLifecycleService) LeavePreview(ctx context.Context, userID, t
 		return core.LeaveTenantPreview{}, err
 	}
 
-	impacts := s.collectImpacts(ctx, userID, tenantID)
+	impacts, err := collectImpacts(ctx, userID, tenantID, sharedservice.UserDataContributors())
+	if err != nil {
+		return core.LeaveTenantPreview{}, err
+	}
 	dormantUntil := time.Now().Add(DormancyWindow)
 
 	return core.LeaveTenantPreview{
@@ -115,7 +119,10 @@ func (s *MembershipLifecycleService) Leave(ctx context.Context, userID, tenantID
 		return core.LeaveTenantResult{}, err
 	}
 
-	impacts := s.collectImpacts(ctx, userID, tenantID)
+	impacts, err := collectImpacts(ctx, userID, tenantID, sharedservice.UserDataContributors())
+	if err != nil {
+		return core.LeaveTenantResult{}, err
+	}
 	if hasOutstandingDecision(impacts, decisions) {
 		return core.LeaveTenantResult{}, ErrDecisionsOutstanding
 	}
@@ -198,7 +205,10 @@ func (s *MembershipLifecycleService) ClosurePreview(ctx context.Context, userID 
 
 	out := core.AccountClosurePreview{Tenants: []core.TenantClosureImpact{}}
 	for _, m := range memberships {
-		impacts := s.collectImpacts(ctx, userID, m.TenantID)
+		impacts, err := collectImpacts(ctx, userID, m.TenantID, sharedservice.UserDataContributors())
+		if err != nil {
+			return core.AccountClosurePreview{}, err
+		}
 		if len(impacts) == 0 {
 			continue
 		}
@@ -216,6 +226,8 @@ func (s *MembershipLifecycleService) ClosurePreview(ctx context.Context, userID 
 const (
 	maxReasonChars = 500
 	maxDecisions   = 200
+	// maxTransferTargets is how many people one impact may offer to hand over to.
+	maxTransferTargets = 200
 )
 
 // checkReason is the rule of every reason for leaving or closing an account.
@@ -733,18 +745,26 @@ func (s *MembershipLifecycleService) activeMembership(ctx context.Context, userI
 	return m, nil
 }
 
-func (s *MembershipLifecycleService) collectImpacts(ctx context.Context, userID, tenantID string) []core.LeaveImpact {
+// collectImpacts fails on a module that offers too many targets: a cut list
+// would hide people without saying so.
+func collectImpacts(ctx context.Context, userID, tenantID string, contributors []sharedservice.UserDataContributor) ([]core.LeaveImpact, error) {
 	logger := util.GetLoggerFromCtx(ctx)
 	impacts := []core.LeaveImpact{}
-	for _, c := range sharedservice.UserDataContributors() {
+	for _, c := range contributors {
 		got, err := c.LeaveImpacts(ctx, userID, tenantID)
 		if err != nil {
 			logger.Err(err).Str("contributor", c.Name()).Msg("leave preview: contributor failed")
 			continue
 		}
+		for _, impact := range got {
+			if impact.Targets != nil && len(*impact.Targets) > maxTransferTargets {
+				return nil, fmt.Errorf("contributor %s offers %d transfer targets for %s; the limit is %d",
+					c.Name(), len(*impact.Targets), impact.Key, maxTransferTargets)
+			}
+		}
 		impacts = append(impacts, got...)
 	}
-	return impacts
+	return impacts, nil
 }
 
 func (s *MembershipLifecycleService) countMemberships(ctx context.Context, userID string) int {
@@ -756,7 +776,8 @@ func (s *MembershipLifecycleService) countMemberships(ctx context.Context, userI
 }
 
 // hasOutstandingDecision reports whether any impact needing an answer has none.
-// A transfer without a target is unanswered too — it names no destination.
+// A transfer without a target is unanswered too — it names no destination —
+// and so is one to somebody the module does not offer (any more).
 func hasOutstandingDecision(impacts []core.LeaveImpact, decisions []core.LeaveDecision) bool {
 	for _, impact := range impacts {
 		if impact.Severity != core.LeaveImpactSeverity("decision") {
@@ -767,7 +788,7 @@ func hasOutstandingDecision(impacts []core.LeaveImpact, decisions []core.LeaveDe
 			if d.Key != impact.Key {
 				continue
 			}
-			if d.Action == core.LeaveDecisionAction("transfer") && (d.TargetUserId == nil || *d.TargetUserId == "") {
+			if d.Action == core.LeaveDecisionActionTransfer && !validTransferTarget(impact, d.TargetUserId) {
 				continue
 			}
 			answered = true
@@ -778,6 +799,13 @@ func hasOutstandingDecision(impacts []core.LeaveImpact, decisions []core.LeaveDe
 		}
 	}
 	return false
+}
+
+func validTransferTarget(impact core.LeaveImpact, target *string) bool {
+	if target == nil || *target == "" {
+		return false
+	}
+	return impact.Targets == nil || slices.ContainsFunc(*impact.Targets, func(t core.LeaveTarget) bool { return t.UserId == *target })
 }
 
 func deletionStatusOf(user repository.CoreUser, tenantsAffected int) core.AccountDeletion {

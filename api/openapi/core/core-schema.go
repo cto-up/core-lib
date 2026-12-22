@@ -566,6 +566,9 @@ type LeaveImpact struct {
 	Actions *[]LeaveImpactActions `json:"actions,omitempty"`
 	Count   *int                  `json:"count,omitempty"`
 
+	// KeepNote What becomes of it with `keep` once the person's data is deleted, as a sentence in the tenant's language.
+	KeepNote *string `json:"keepNote,omitempty"`
+
 	// Key Stable identifier used as a translation key by the SPA, e.g. `lms.enrollments`, `lms.authoredPublishedCourses`, `lms.activeSubscription`.
 	Key string `json:"key"`
 
@@ -577,6 +580,9 @@ type LeaveImpact struct {
 
 	// Severity `info` is stated in the dialog. `decision` must be resolved by a matching entry in LeaveTenantRequest.decisions.
 	Severity LeaveImpactSeverity `json:"severity"`
+
+	// Targets Who may receive a `transfer`, in the order to offer them. Absent: the module does not say, and any member id is passed on to it. Empty: nobody can, so `transfer` is refused.
+	Targets *[]LeaveTarget `json:"targets,omitempty"`
 }
 
 // LeaveImpactActions defines model for LeaveImpact.Actions.
@@ -584,6 +590,15 @@ type LeaveImpactActions string
 
 // LeaveImpactSeverity `info` is stated in the dialog. `decision` must be resolved by a matching entry in LeaveTenantRequest.decisions.
 type LeaveImpactSeverity string
+
+// LeaveTarget defines model for LeaveTarget.
+type LeaveTarget struct {
+	Name string `json:"name"`
+
+	// Suggested Preselected. At most one per impact.
+	Suggested *bool  `json:"suggested,omitempty"`
+	UserId    string `json:"userId"`
+}
 
 // LeaveTenantPreview What leaving would cost, and nothing else. Identity and membership facts already came with the row this dialog was opened from.
 type LeaveTenantPreview struct {

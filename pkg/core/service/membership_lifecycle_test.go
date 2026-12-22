@@ -3,9 +3,11 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
+	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -106,4 +108,55 @@ func TestPreviewBlocksWhileADecisionExists(t *testing.T) {
 		impact("lms.activeSubscription", core.Decision),
 	}
 	assert.True(t, hasOutstandingDecision(impacts, nil))
+}
+
+func TestTransferGoesOnlyToAnOfferedTarget(t *testing.T) {
+	ben, gone, none := "ben", "gone", ""
+	offered := impact("office.teamWork.x", core.Decision)
+	offered.Targets = &[]core.LeaveTarget{{UserId: ben, Name: "Ben"}}
+	nobody := impact("office.teamWork.x", core.Decision)
+	nobody.Targets = &[]core.LeaveTarget{}
+	unsaid := impact("office.teamWork.x", core.Decision)
+
+	for _, tc := range []struct {
+		name        string
+		impact      core.LeaveImpact
+		action      core.LeaveDecisionAction
+		target      *string
+		outstanding bool
+	}{
+		{"an offered person", offered, core.LeaveDecisionActionTransfer, &ben, false},
+		{"somebody not offered any more", offered, core.LeaveDecisionActionTransfer, &gone, true},
+		{"no target", offered, core.LeaveDecisionActionTransfer, &none, true},
+		{"nobody offered", nobody, core.LeaveDecisionActionTransfer, &ben, true},
+		{"nobody offered, kept", nobody, core.LeaveDecisionActionKeep, nil, false},
+		{"a module that does not say who", unsaid, core.LeaveDecisionActionTransfer, &gone, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := hasOutstandingDecision([]core.LeaveImpact{tc.impact}, []core.LeaveDecision{decision(tc.impact.Key, tc.action, tc.target)})
+			assert.Equal(t, tc.outstanding, got)
+		})
+	}
+}
+
+type targetsContributor struct {
+	sharedservice.UserDataContributor
+	targets int
+}
+
+func (c targetsContributor) Name() string { return "many" }
+func (c targetsContributor) LeaveImpacts(context.Context, string, string) ([]core.LeaveImpact, error) {
+	i := impact("many.things", core.Decision)
+	targets := make([]core.LeaveTarget, c.targets)
+	i.Targets = &targets
+	return []core.LeaveImpact{i}, nil
+}
+
+func TestTransferTargetsLimit(t *testing.T) {
+	collect := func(n int) error {
+		_, err := collectImpacts(context.Background(), "u", "t", []sharedservice.UserDataContributor{targetsContributor{targets: n}})
+		return err
+	}
+	assert.NoError(t, collect(200))
+	assert.ErrorContains(t, collect(201), "many offers 201 transfer targets for many.things; the limit is 200")
 }

@@ -122,6 +122,31 @@ components:
           items:
             type: string
             enum: [transfer, keep, unpublish, cancelAtPeriodEnd]
+        targets:
+          type: array
+          maxItems: 200
+          description: >
+            Who may receive a `transfer`, in the order to offer them. Absent:
+            the module does not say, and any member id is passed on to it.
+            Empty: nobody can, so `transfer` is refused.
+          items:
+            $ref: "#/components/schemas/LeaveTarget"
+        keepNote:
+          type: string
+          description: >
+            What becomes of it with `keep` once the person's data is deleted,
+            as a sentence in the tenant's language.
+    LeaveTarget:
+      type: object
+      required: [userId, name]
+      properties:
+        userId:
+          type: string
+        name:
+          type: string
+        suggested:
+          type: boolean
+          description: Preselected. At most one per impact.
     LeaveTenantPreview:
       type: object
       description: >
