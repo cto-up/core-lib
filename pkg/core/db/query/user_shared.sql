@@ -237,6 +237,28 @@ SELECT COALESCE(updated_user.id, updated_membership.user_id) as id
 FROM updated_user
 FULL OUTER JOIN updated_membership ON updated_user.id = updated_membership.user_id;
 
+-- name: IsAdmittedToTenant :one
+-- Whether a session of this person would be let into the tenant now: an active
+-- member, a platform administrator, or a CUSTOMER_ADMIN of the tenant's
+-- reseller. For what outlives a session: an API key, an open socket, a call.
+SELECT (
+    EXISTS (
+        SELECT 1 FROM core_user_tenant_memberships m
+        WHERE m.user_id = @user_id AND m.tenant_id = @tenant_id AND m.status = 'active'
+    )
+    OR EXISTS (
+        SELECT 1 FROM core_users u
+        WHERE u.id = @user_id AND u.roles && ARRAY['SUPER_ADMIN', 'ADMIN']::varchar[]
+    )
+    OR EXISTS (
+        SELECT 1 FROM core_tenants t
+        JOIN core_tenants r ON r.tenant_id = t.reseller_id AND r.is_reseller
+        JOIN core_user_tenant_memberships m ON m.tenant_id = r.tenant_id
+        WHERE t.tenant_id = @tenant_id AND m.user_id = @user_id
+          AND m.status = 'active' AND 'CUSTOMER_ADMIN' = ANY(m.roles)
+    )
+)::bool AS admitted;
+
 -- name: DeleteSharedUserByTenant :one
 -- This removes the user's membership from the tenant
 -- The user record itself remains (they may belong to other tenants)

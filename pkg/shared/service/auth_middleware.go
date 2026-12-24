@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/cto-up/core-lib/pkg/shared/auth/kratos"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
 )
 
@@ -64,12 +66,16 @@ func (am *AuthMiddleware) MiddlewareFunc() gin.HandlerFunc {
 			token := c.GetHeader(XApiKeyHeader)
 			if token != "" {
 				tokenRow, err := am.apiToken.VerifyAPIToken(c, token)
-				if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
 					c.JSON(http.StatusForbidden, gin.H{
 						"status":  http.StatusForbidden,
 						"message": "Invalid API token",
 					})
 					c.Abort()
+					return
+				}
+				if err != nil {
+					abortTokenUnread(c, err)
 					return
 				}
 				// A token acts only in the scope it was issued for: a tenant's
@@ -78,6 +84,19 @@ func (am *AuthMiddleware) MiddlewareFunc() gin.HandlerFunc {
 					c.JSON(http.StatusForbidden, gin.H{
 						"status":  http.StatusForbidden,
 						"message": "API token does not belong to this tenant",
+					})
+					c.Abort()
+					return
+				}
+				admitted, err := am.apiToken.creatorAdmitted(c.Request.Context(), tokenRow)
+				if err != nil {
+					abortTokenUnread(c, err)
+					return
+				}
+				if !admitted {
+					c.JSON(http.StatusForbidden, gin.H{
+						"status":  http.StatusForbidden,
+						"message": "The person who created this API token is no longer a member of this tenant",
 					})
 					c.Abort()
 					return
@@ -145,6 +164,17 @@ func (am *AuthMiddleware) MiddlewareFunc() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// abortTokenUnread answers 503: the token may be good, so the caller retries
+// rather than replace it.
+func abortTokenUnread(c *gin.Context, err error) {
+	log.Err(err).Str("tenant_id", c.GetString(auth.AUTH_TENANT_ID_KEY)).Msg("api token: could not be checked")
+	c.JSON(http.StatusServiceUnavailable, gin.H{
+		"status":  http.StatusServiceUnavailable,
+		"message": "The API token could not be checked; try again",
+	})
+	c.Abort()
 }
 
 // setAuthenticatedUser stores user info in gin context

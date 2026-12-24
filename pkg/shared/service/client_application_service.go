@@ -541,3 +541,18 @@ func (s *ClientApplicationService) VerifyAPIToken(ctx *gin.Context, tokenString 
 
 	return token, nil
 }
+
+// creatorAdmitted says whether the token's creator would still be let into its
+// tenant. A global token has no tenant to be a member of.
+func (s *ClientApplicationService) creatorAdmitted(ctx context.Context, token repository.GetAPITokenByHashRow) (bool, error) {
+	if token.TenantID.String == "" {
+		return true, nil
+	}
+	admitted, err := s.store.IsAdmittedToTenant(ctx, repository.IsAdmittedToTenantParams{
+		UserID: token.CreatedBy, TenantID: token.TenantID.String,
+	})
+	if err != nil {
+		return false, fmt.Errorf("ClientApplicationService.creatorAdmitted: %w", err)
+	}
+	return admitted, nil
+}

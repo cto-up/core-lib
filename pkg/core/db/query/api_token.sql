@@ -89,3 +89,13 @@ SET
   last_used_at = NOW(),
   last_used_ip = sqlc.narg('ip_address')::varchar
 WHERE id = $1;
+
+-- name: CountLiveAPITokensOfUser :one
+-- The keys that stop working when their creator leaves the tenant.
+SELECT count(*)::int
+FROM core_api_tokens t
+JOIN core_client_applications c ON t.client_application_id = c.id
+WHERE t.created_by = @user_id
+  AND c.tenant_id = @tenant_id::varchar
+  AND t.revoked = false
+  AND t.expires_at > NOW();

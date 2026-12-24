@@ -278,6 +278,7 @@ func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, limits
 	// Core's own rows under the member's data-protection rights, for every app.
 	service.RegisterUserDataContributor(coreservice.NewEmailDeliveriesContributor(coreStore))
 	service.RegisterUserDataContributor(coreservice.NewActivityContributor(coreStore))
+	service.RegisterUserDataContributor(coreservice.NewAPIKeysContributor(coreStore))
 	activity.RegisterKind(service.APITokenKind{})
 
 	// Configure middleware order based on provider type

@@ -13,6 +13,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countLiveAPITokensOfUser = `-- name: CountLiveAPITokensOfUser :one
+SELECT count(*)::int
+FROM core_api_tokens t
+JOIN core_client_applications c ON t.client_application_id = c.id
+WHERE t.created_by = $1
+  AND c.tenant_id = $2::varchar
+  AND t.revoked = false
+  AND t.expires_at > NOW()
+`
+
+type CountLiveAPITokensOfUserParams struct {
+	UserID   string `json:"user_id"`
+	TenantID string `json:"tenant_id"`
+}
+
+// The keys that stop working when their creator leaves the tenant.
+func (q *Queries) CountLiveAPITokensOfUser(ctx context.Context, arg CountLiveAPITokensOfUserParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countLiveAPITokensOfUser, arg.UserID, arg.TenantID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAPIToken = `-- name: CreateAPIToken :one
 INSERT INTO core_api_tokens (
   client_application_id, name, description, token_hash, token_prefix, 

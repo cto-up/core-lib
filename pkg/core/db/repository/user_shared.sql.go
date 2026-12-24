@@ -897,6 +897,41 @@ func (q *Queries) GetUserTenantRoles(ctx context.Context, arg GetUserTenantRoles
 	return roles, err
 }
 
+const isAdmittedToTenant = `-- name: IsAdmittedToTenant :one
+SELECT (
+    EXISTS (
+        SELECT 1 FROM core_user_tenant_memberships m
+        WHERE m.user_id = $1 AND m.tenant_id = $2 AND m.status = 'active'
+    )
+    OR EXISTS (
+        SELECT 1 FROM core_users u
+        WHERE u.id = $1 AND u.roles && ARRAY['SUPER_ADMIN', 'ADMIN']::varchar[]
+    )
+    OR EXISTS (
+        SELECT 1 FROM core_tenants t
+        JOIN core_tenants r ON r.tenant_id = t.reseller_id AND r.is_reseller
+        JOIN core_user_tenant_memberships m ON m.tenant_id = r.tenant_id
+        WHERE t.tenant_id = $2 AND m.user_id = $1
+          AND m.status = 'active' AND 'CUSTOMER_ADMIN' = ANY(m.roles)
+    )
+)::bool AS admitted
+`
+
+type IsAdmittedToTenantParams struct {
+	UserID   string `json:"user_id"`
+	TenantID string `json:"tenant_id"`
+}
+
+// Whether a session of this person would be let into the tenant now: an active
+// member, a platform administrator, or a CUSTOMER_ADMIN of the tenant's
+// reseller. For what outlives a session: an API key, an open socket, a call.
+func (q *Queries) IsAdmittedToTenant(ctx context.Context, arg IsAdmittedToTenantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isAdmittedToTenant, arg.UserID, arg.TenantID)
+	var admitted bool
+	err := row.Scan(&admitted)
+	return admitted, err
+}
+
 const isUserMemberOfTenant = `-- name: IsUserMemberOfTenant :one
 SELECT EXISTS(
     SELECT 1 FROM core_user_tenant_memberships
