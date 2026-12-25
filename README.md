@@ -75,6 +75,22 @@ make sqlc
 
 ---
 
+## Read a mailbox (`pkg/shared/mailer/mailinbox`)
+
+1. List the folders with `mailinbox.Folders`, and let a person choose one.
+2. Write a `Store` (position and seen hashes, kept 30 days) and a `Handler`.
+3. Call `mailinbox.Read` every minute, under a lock: never two at once on one `Store`.
+
+| Limit | |
+| --- | --- |
+| An email | 25 MB; a larger one is handed over with `TooLarge`, without its content |
+| A handler that fails on an email | 5 tries, 1 minute each; then the email is given up and `Read` says so |
+| A handler that answers `ErrLater` (its service is down) | no limit: `Read` stops there, the next one starts with the same email |
+| `Read`, `Folders` | 10 minutes, 1 minute |
+| Host, user, folder | 255 characters |
+
+> Note: a stop between `Claim` and `MarkSeen` hands the same email over again. Tell it by `MessageID`.
+
 ## Technical Specifications
 
 | Feature           | Implementation                                        |
