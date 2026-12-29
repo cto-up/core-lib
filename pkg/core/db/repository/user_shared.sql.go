@@ -2177,6 +2177,24 @@ func (q *Queries) SetSharedTimeZone(ctx context.Context, arg SetSharedTimeZonePa
 	return i, err
 }
 
+const setSharedUserEmail = `-- name: SetSharedUserEmail :execrows
+UPDATE core_users SET email = $1::text WHERE id = $2
+`
+
+type SetSharedUserEmailParams struct {
+	Email string `json:"email"`
+	ID    string `json:"id"`
+}
+
+// The address the identity provider now has for somebody (ADR 105).
+func (q *Queries) SetSharedUserEmail(ctx context.Context, arg SetSharedUserEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSharedUserEmail, arg.Email, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setUserDeletionDecisions = `-- name: SetUserDeletionDecisions :exec
 UPDATE core_users SET deletion_decisions = $2 WHERE id = $1
 `

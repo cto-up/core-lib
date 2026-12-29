@@ -749,3 +749,7 @@ FROM core_users u
 INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
 WHERE utm.tenant_id = sqlc.arg(tenant_id) AND utm.status = 'active' AND u.kind = 'person'
 ORDER BY u.id;
+
+-- name: SetSharedUserEmail :execrows
+-- The address the identity provider now has for somebody (ADR 105).
+UPDATE core_users SET email = @email::text WHERE id = @id;

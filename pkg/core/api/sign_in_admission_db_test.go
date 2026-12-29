@@ -174,6 +174,8 @@ func TestSignInRulesAtTheEndOfASignIn(t *testing.T) {
 		users := access.NewSharedUserService(store, nil)
 		require.ErrorIs(t, users.RemoveUserFromTenant(c, kim, "alpha", "kim"), error(refusal))
 		require.ErrorIs(t, users.UnassignRole(c, kim, "alpha", "kim", core.CUSTOMERADMIN), error(refusal))
+		_, err := service.NewMembershipLifecycleService(store, kim).ScheduleDeletion(ctx, "kim", core.AccountDeletionRequest{ConfirmEmail: "kim@alpha.com"})
+		require.ErrorIs(t, err, error(refusal))
 		require.Equal(t, []string{"CUSTOMER_ADMIN"}, row(t, "kim").Roles)
 	})
 }

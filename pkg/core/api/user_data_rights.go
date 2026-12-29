@@ -246,7 +246,7 @@ func (o *userOps) scheduleMemberAccountDeletion(c *gin.Context, scope TenantScop
 	}
 
 	status, err := o.lifecycle().ScheduleDeletionByAdmin(c.Request.Context(), userID, closure)
-	if helpers.AbortIfRefused(c, err) {
+	if helpers.AbortIfRefused(c, err) || auth.AbortIfSignInRefused(c, err) {
 		return
 	}
 	if err != nil {

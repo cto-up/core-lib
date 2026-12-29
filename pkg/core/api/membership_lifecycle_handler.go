@@ -146,7 +146,7 @@ func (h *MembershipLifecycleHandler) ScheduleMyAccountDeletion(c *gin.Context) {
 	}
 
 	status, err := h.service.ScheduleDeletion(c.Request.Context(), userID, req)
-	if helpers.AbortIfRefused(c, err) {
+	if helpers.AbortIfRefused(c, err) || auth.AbortIfSignInRefused(c, err) {
 		return
 	}
 	if err != nil {

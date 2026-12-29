@@ -329,6 +329,19 @@ func (s *MembershipLifecycleService) schedule(ctx context.Context, user reposito
 	userID := user.ID
 	scheduledFor := time.Now().Add(DeletionGrace)
 
+	memberships, err := s.store.ListAllUserTenantMemberships(ctx, userID)
+	if err != nil {
+		return core.AccountDeletion{}, err
+	}
+	for _, m := range memberships {
+		if m.Status != StatusActive {
+			continue
+		}
+		if err := auth.MayStopAdministering(ctx, m.TenantID, userID); err != nil {
+			return core.AccountDeletion{}, err
+		}
+	}
+
 	// Memberships are deliberately NOT ended here, and no session is revoked.
 	//
 	// The grace period only exists if the person can still reach the cancel
