@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -294,6 +295,11 @@ func (s *UserTenantMembershipService) UpdateMemberRoles(ctx context.Context, ten
 	if err := sharedservice.RefuseAgentUser(ctx, s.store, userID); err != nil {
 		return err
 	}
+	if !slices.Contains(roles, core.CUSTOMERADMIN) {
+		if err := auth.MayStopAdministering(ctx, tenantID, userID); err != nil {
+			return err
+		}
+	}
 	return s.changeMembership(ctx, func(qtx *repository.Queries, identity auth.AuthClient) error {
 		m, err := qtx.UpdateUserTenantMembershipRoles(ctx, repository.UpdateUserTenantMembershipRolesParams{
 			UserID: userID, TenantID: tenantID, Roles: rolesToStrings(roles),
@@ -319,6 +325,9 @@ func (s *UserTenantMembershipService) UpdateMemberRoles(ctx context.Context, ten
 // row is already gone: it, not the row, is what still lets the person in.
 func (s *UserTenantMembershipService) RemoveMember(ctx context.Context, tenantID, userID string) error {
 	if err := sharedservice.RefuseAgentUser(ctx, s.store, userID); err != nil {
+		return err
+	}
+	if err := auth.MayStopAdministering(ctx, tenantID, userID); err != nil {
 		return err
 	}
 	return s.changeMembership(ctx, func(qtx *repository.Queries, identity auth.AuthClient) error {

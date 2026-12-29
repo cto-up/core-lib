@@ -135,6 +135,9 @@ func (am *AuthMiddleware) MiddlewareFunc() gin.HandlerFunc {
 		user, err := am.authProvider.VerifyToken(c)
 		if err != nil {
 			log.Err(err).Str("provider", am.authProvider.GetProviderName()).Msg("authentication failed")
+			if auth.AbortIfSignInRefused(c, err) {
+				return
+			}
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"status":  http.StatusUnauthorized,
 				"message": http.StatusText(http.StatusUnauthorized),
@@ -145,6 +148,7 @@ func (am *AuthMiddleware) MiddlewareFunc() gin.HandlerFunc {
 
 		// Store authenticated user info in context
 		am.setAuthenticatedUser(c, user)
+		auth.WriteSessionEnd(c, user)
 
 		// Check role-based permissions
 		if !am.checkPermissions(c, user) {

@@ -130,7 +130,7 @@ func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {
 		return
 	}
 	if err := o.userService.UpdateUser(c, client, target.id, userID, req); err != nil {
-		if helpers.AbortIfRefused(c, err) {
+		if helpers.AbortIfRefused(c, err) || auth.AbortIfSignInRefused(c, err) {
 			return
 		}
 		logger.Err(err).Msg("Failed to update user")
@@ -180,6 +180,9 @@ func (o *userOps) deleteUser(c *gin.Context, scope TenantScope, userID string) {
 		return
 	}
 	if err := o.userService.RemoveUserFromTenant(c, client, target.id, userID); err != nil {
+		if auth.AbortIfSignInRefused(c, err) {
+			return
+		}
 		if helpers.AbortIfReferenced(c, err, "USER_IN_USE",
 			"user is referenced by other records and cannot be deleted") {
 			return
@@ -272,6 +275,9 @@ func (o *userOps) removeUserFromTenant(c *gin.Context, scope TenantScope, userID
 		return
 	}
 	if err := o.userService.RemoveUserFromTenant(c, client, target.id, userID); err != nil {
+		if auth.AbortIfSignInRefused(c, err) {
+			return
+		}
 		logger.Err(err).Msg("Failed to remove user from tenant")
 		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))
 		return

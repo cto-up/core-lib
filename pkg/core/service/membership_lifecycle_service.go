@@ -118,6 +118,9 @@ func (s *MembershipLifecycleService) Leave(ctx context.Context, userID, tenantID
 	if _, err := s.activeMembership(ctx, userID, tenantID); err != nil {
 		return core.LeaveTenantResult{}, err
 	}
+	if err := auth.MayStopAdministering(ctx, tenantID, userID); err != nil {
+		return core.LeaveTenantResult{}, err
+	}
 
 	impacts, err := collectImpacts(ctx, userID, tenantID, sharedservice.UserDataContributors())
 	if err != nil {

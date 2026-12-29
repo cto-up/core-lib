@@ -88,9 +88,39 @@ func (k *KratosAuthProvider) VerifyTokenWithTenantID(ctx context.Context, tenant
 	})
 }
 
-// verifyCredentialWithTenantID verifies the credential as the kind it says it
-// is, then resolves tenancy and roles from the resulting claims.
+// verifyCredentialWithTenantID is resolveCredential, then the product's
+// sign-in rules for a member (ADR 105). Platform staff are not under them.
 func (k *KratosAuthProvider) verifyCredentialWithTenantID(ctx context.Context, tenantID string, cred auth.SessionCredential) (*auth.AuthenticatedUser, error) {
+	user, err := k.resolveCredential(ctx, tenantID, cred)
+	if err != nil || len(user.TenantMemberships) == 0 {
+		return user, err
+	}
+	if err := auth.MayAct(ctx, tenantID, user.SessionID, user); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+// lastProvider names the provider of the most recent way in, "" when that was
+// not one: a session keeps every way it was signed in with.
+func lastProvider(methods []ory.SessionAuthenticationMethod) string {
+	var provider string
+	var last time.Time
+	for _, m := range methods {
+		if m.CompletedAt == nil || m.CompletedAt.Before(last) || (m.Aal != nil && *m.Aal == "aal2") {
+			continue
+		}
+		last, provider = *m.CompletedAt, ""
+		if m.Provider != nil {
+			provider = *m.Provider
+		}
+	}
+	return provider
+}
+
+// resolveCredential verifies the credential as the kind it says it
+// is, then resolves tenancy and roles from the resulting claims.
+func (k *KratosAuthProvider) resolveCredential(ctx context.Context, tenantID string, cred auth.SessionCredential) (*auth.AuthenticatedUser, error) {
 
 	authClient := k.GetAuthClient()
 
@@ -131,6 +161,7 @@ func (k *KratosAuthProvider) verifyCredentialWithTenantID(ctx context.Context, t
 		Claims:            claims,
 		TenantID:          tenantID,
 		TenantMemberships: []auth.TenantMembership{},
+		SessionID:         token.SessionID,
 	}
 
 	// Populate IsReseller from the current tenant before any early-return so
@@ -712,7 +743,7 @@ func (k *KratosAuthClient) VerifySessionCredential(ctx context.Context, cred aut
 			Msg("No metadata_public found in session identity")
 	}
 
-	token := &auth.Token{UID: session.Identity.Id, Claims: claims}
+	token := &auth.Token{UID: session.Identity.Id, Claims: claims, SessionID: session.Id, Provider: lastProvider(session.AuthenticationMethods)}
 	if session.AuthenticatorAssuranceLevel != nil {
 		token.AAL = string(*session.AuthenticatorAssuranceLevel)
 	}

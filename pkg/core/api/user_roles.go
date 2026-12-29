@@ -59,6 +59,9 @@ func (o *userOps) unassignRole(c *gin.Context, scope TenantScope, userID string,
 		return
 	}
 	if err := o.userService.UnassignRole(c, client, target.id, userID, role); err != nil {
+		if auth.AbortIfSignInRefused(c, err) {
+			return
+		}
 		logger.Err(err).Msg("Failed to unassign role")
 		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -234,6 +235,10 @@ func (uh *SharedUserService) attachGlobalRolesToExistingUser(
 	return user, nil
 }
 
+func keepsAdministering(roles []core.Role) bool {
+	return slices.Contains(roles, core.CUSTOMERADMIN)
+}
+
 func mergeRoleStrings(existing, additions []string) []string {
 	seen := make(map[string]struct{}, len(existing)+len(additions))
 	out := make([]string, 0, len(existing)+len(additions))
@@ -283,6 +288,11 @@ func (uh *SharedUserService) UpdateUser(c *gin.Context, authClient auth.AuthClie
 	defer tx.Rollback(c)
 	qtx := uh.store.Queries.WithTx(tx)
 
+	if !keepsAdministering(req.Roles) {
+		if err := auth.MayStopAdministering(c, tenantId, userId); err != nil {
+			return err
+		}
+	}
 	strategy := uh.getStrategy(tenantId)
 	err = strategy.UpdateUser(c, authClient, qtx, req)
 	if err != nil {
@@ -342,6 +352,9 @@ func (uh *SharedUserService) DeleteUser(c *gin.Context, authClient auth.AuthClie
 
 func (uh *SharedUserService) RemoveUserFromTenant(c *gin.Context, authClient auth.AuthClient, tenantId string, userId string) error {
 	if err := RefuseAgentUser(c, uh.store, userId); err != nil {
+		return err
+	}
+	if err := auth.MayStopAdministering(c, tenantId, userId); err != nil {
 		return err
 	}
 	logger := util.GetLoggerFromCtx(c)
@@ -623,6 +636,11 @@ func (uh *SharedUserService) AssignRole(c *gin.Context, authClient auth.AuthClie
 func (uh *SharedUserService) UnassignRole(c *gin.Context, authClient auth.AuthClient, tenantId string, userID string, role core.Role) error {
 	if err := RefuseAgentUser(c, uh.store, userID); err != nil {
 		return err
+	}
+	if role == core.CUSTOMERADMIN {
+		if err := auth.MayStopAdministering(c, tenantId, userID); err != nil {
+			return err
+		}
 	}
 	logger := util.GetLoggerFromCtx(c)
 

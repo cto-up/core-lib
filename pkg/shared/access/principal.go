@@ -52,6 +52,7 @@ const (
 	DoorMCP    = "mcp"
 	DoorAgent  = "agent"
 	DoorVoice  = "voice"
+	DoorSCIM   = "scim" // An organization's directory (ADR 105)
 	DoorJob    = "job"
 )
 

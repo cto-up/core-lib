@@ -72,7 +72,7 @@ func (h *MembershipLifecycleHandler) LeaveTenant(c *gin.Context) {
 	}
 
 	result, err := h.service.Leave(c.Request.Context(), userID, tenantID, req)
-	if helpers.AbortIfRefused(c, err) {
+	if helpers.AbortIfRefused(c, err) || auth.AbortIfSignInRefused(c, err) {
 		return
 	}
 	if err != nil {

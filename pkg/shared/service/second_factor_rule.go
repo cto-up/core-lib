@@ -52,7 +52,7 @@ var openWithoutSecondFactor = map[string]bool{
 func admitSecondFactor(c *gin.Context, provider auth.AuthProvider, user *auth.AuthenticatedUser) bool {
 	settings := secondFactorSettings.Load()
 	tenantID := c.GetString(auth.AUTH_TENANT_ID_KEY)
-	if settings == nil || tenantID == "" || user.AAL == "aal2" {
+	if settings == nil || tenantID == "" || user.AAL == "aal2" || user.SecondFactorAtIdP {
 		return true
 	}
 	reader, ok := provider.(auth.SecondFactorReader)

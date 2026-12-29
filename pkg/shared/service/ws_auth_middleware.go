@@ -32,6 +32,9 @@ func NewWSAuthMiddleware(authProvider auth.AuthProvider) gin.HandlerFunc {
 		user, err := authProvider.VerifyToken(c)
 		if err != nil {
 			log.Err(err).Msg("Token verification failed")
+			if auth.AbortIfSignInRefused(c, err) {
+				return
+			}
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: Invalid session"})
 			c.Abort()
 			return

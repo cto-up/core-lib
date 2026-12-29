@@ -883,7 +883,7 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 	}
 
 	authClient := uh.authProvider.GetAuthClient()
-	token, err := authClient.VerifyIDToken(c.Request.Context(), cred.Value)
+	token, err := authClient.VerifySessionCredential(c.Request.Context(), cred)
 	if err != nil {
 		logger.Warn().Err(err).Msg("Social sign-in: session verification failed")
 		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(errors.New("invalid session")))
@@ -898,7 +898,31 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 		return
 	}
 
-	if hasTenantMembership(token.Claims, tenantID) {
+	email, _ := token.Claims["email"].(string)
+	membership, err := uh.membershipOf(c, token.UID, tenantID)
+	if err != nil {
+		logger.Err(err).Str("tenant_id", tenantID).Msg("Social sign-in: failed to read the membership")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+	// Before the shortcut for members: the rules also tie the session to the
+	// tenant's own provider.
+	admission, err := auth.AdmitSignIn(c.Request.Context(), tenantID, auth.SignIn{
+		SessionID: token.SessionID, UserID: token.UID, Email: email, Provider: token.Provider,
+	}, membership)
+	if err != nil {
+		logger.Warn().Err(err).Str("tenant_id", tenantID).Str("user_id", token.UID).Msg("Social sign-in: refused by the sign-in rules")
+		if !auth.AbortIfSignInRefused(c, err) {
+			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		}
+		return
+	}
+	active := hasTenantMembership(token.Claims, tenantID)
+	if handled := uh.applyAdmission(c, token.UID, tenantID, admission, membership, active); handled {
+		return
+	}
+
+	if active {
 		c.JSON(http.StatusOK, core.SocialSignInResult{Provisioned: false})
 		return
 	}
@@ -913,7 +937,7 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 	// The same gate IdentifyUser applies. A social identity is not a membership:
 	// without this, anyone with a Google account could join any tenant simply by
 	// clicking the button on its sign-in page.
-	if !tenant.AllowSignUp {
+	if !tenant.AllowSignUp && !admission.Admit {
 		logger.Warn().
 			Str("tenant_id", tenantID).
 			Str("user_id", token.UID).
@@ -922,7 +946,6 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 		return
 	}
 
-	email, _ := token.Claims["email"].(string)
 	name, _ := token.Claims["name"].(string)
 	if name == "" {
 		name = email
@@ -945,7 +968,11 @@ func (uh *UserHandler) CompleteSocialSignIn(c *gin.Context) {
 	// Writes the membership row AND the identity's metadata_public claims, and
 	// runs the seat guard plus the per-tenant onboarding callbacks — the same
 	// choke point admin-side invites go through.
-	if err := uh.userService.AddUserToTenant(c, authClient, tenantID, token.UID, []core.Role{core.USER}, ""); err != nil {
+	role := core.USER
+	if admission.Role != "" {
+		role = core.Role(admission.Role)
+	}
+	if err := uh.userService.AddUserToTenant(c, authClient, tenantID, token.UID, []core.Role{role}, ""); err != nil {
 		logger.Err(err).
 			Str("user_id", token.UID).
 			Str("tenant_id", tenantID).

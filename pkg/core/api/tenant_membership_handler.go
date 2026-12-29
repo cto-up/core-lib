@@ -413,6 +413,9 @@ func (h *TenantMembershipHandler) UpdateMemberRole(c *gin.Context) {
 		return
 	}
 	if err := h.membershipService.UpdateMemberRoles(c.Request.Context(), tenantID, userID, toRoles([]string{req.Role})); err != nil {
+		if auth.AbortIfSignInRefused(c, err) {
+			return
+		}
 		logger.Err(err).Str("tenant_id", tenantID).Msg("Failed to update member role")
 		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return
@@ -439,6 +442,9 @@ func (h *TenantMembershipHandler) RemoveMemberFromTenant(c *gin.Context) {
 		return
 	}
 	if err := h.membershipService.RemoveMember(c.Request.Context(), tenantID, userID); err != nil {
+		if auth.AbortIfSignInRefused(c, err) {
+			return
+		}
 		logger.Err(err).Str("tenant_id", tenantID).Msg("Failed to remove member")
 		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 		return

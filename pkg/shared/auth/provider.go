@@ -54,6 +54,9 @@ type AuthenticatedUser struct {
 	IsReseller        bool                   `json:"is_reseller"`                  // Is the current tenant a reseller
 	IsActingReseller  bool                   `json:"is_acting_reseller"`           // Is the current tenant managed by a reseller
 	TenantAllowSignUp bool                   `json:"tenant_allow_sign_up"`         // Tenant.AllowSignUp — drives AccessScope
+	SessionID         string                 `json:"-"`
+	SecondFactorAtIdP bool                   `json:"-"` // Set by SignInRules: the tenant's own provider asked for it. Never counts for a step-up
+	SessionEndsAt     time.Time              `json:"-"` // Set by SignInRules when the session has an end of its own
 }
 
 func (au *AuthenticatedUser) GetClaimsArray() []string {
@@ -206,6 +209,10 @@ type Token struct {
 	Claims map[string]interface{}
 	// AAL is the session's assurance level: "aal2" once a second factor was given.
 	AAL string
+	// SessionID is the provider's id of the session.
+	SessionID string
+	// Provider is the social or company provider of the last sign-in, or "".
+	Provider string
 }
 
 // AuthClient defines the interface for authentication operations
