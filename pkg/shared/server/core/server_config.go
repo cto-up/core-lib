@@ -254,6 +254,12 @@ func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, limits
 
 	multiTenantService := service.NewMultitenantService(coreStore)
 
+	identityLock, err := service.NewPostgresIdentityLock(context.Background(), connPool)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to open the connections of the identity lock")
+	}
+	auth.SetIdentityLock(identityLock)
+
 	authProvider, err := auth.InitializeAuthProvider(context.Background(), multiTenantService)
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to initialize auth provider")

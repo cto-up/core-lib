@@ -118,6 +118,10 @@ func TestTheLibraryDoesNotReadTheEnvironment(t *testing.T) {
 		// SDK already does, and every other tool in that ecosystem reads this
 		// variable the same way.
 		"shared/fileservice/file_service.go": "GOOGLE_APPLICATION_CREDENTIALS is Google's ADC convention",
+
+		// Test code (build tag testutils) that lives outside _test.go so that
+		// other packages' tests can use it.
+		"core/db/testutils/db.go": "CORE_TEST_SERVER_DSN runs the tests on a server instead of a container",
 	}
 
 	getenv := regexp.MustCompile(`os\.Getenv\(|os\.LookupEnv\(`)

@@ -15,16 +15,20 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	coreDB "github.com/cto-up/core-lib/pkg/core/db"
 	connectionRepository "github.com/cto-up/core-lib/pkg/shared/repository"
+	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"github.com/rs/zerolog/log"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/testcontainers/testcontainers-go"
@@ -52,7 +56,49 @@ const (
 
 var DB_CONNECTION string
 
+// TestServerEnv names a Postgres server with pgvector, for a computer without
+// Docker: each test gets a new database on it, dropped at the end, and no other
+// database is opened.
+const TestServerEnv = "CORE_TEST_SERVER_DSN"
+
+func setupThrowawayDatabase(serverDSN string) (*pgxpool.Pool, func(), error) {
+	ctx := context.Background()
+	config, err := pgx.ParseConfig(serverDSN)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", TestServerEnv, err)
+	}
+	run := func(statement string) error {
+		admin, err := pgx.ConnectConfig(ctx, config)
+		if err != nil {
+			return err
+		}
+		defer admin.Close(ctx)
+		_, err = admin.Exec(ctx, statement)
+		return err
+	}
+	name := "core_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := run("CREATE DATABASE " + name); err != nil {
+		return nil, nil, fmt.Errorf("create the test database: %w", err)
+	}
+	drop := func() {
+		if err := run("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)"); err != nil {
+			log.Err(err).Str("database", name).Msg("Failed to drop the test database")
+		}
+	}
+	DB_CONNECTION = fmt.Sprintf("%s://%s:%s@%s:%d/%s?sslmode=disable",
+		PostgresScheme, url.QueryEscape(config.User), url.QueryEscape(config.Password), config.Host, config.Port, name)
+	pool, err := pgxpool.New(ctx, DB_CONNECTION)
+	if err != nil {
+		drop()
+		return nil, nil, err
+	}
+	return pool, func() { pool.Close(); drop() }, nil
+}
+
 func SetupPostgresContainer() (*pgxpool.Pool, func(), error) {
+	if server := os.Getenv(TestServerEnv); server != "" {
+		return setupThrowawayDatabase(server)
+	}
 	ctx := context.Background()
 
 	req := testcontainers.ContainerRequest{

@@ -19,48 +19,22 @@ type TenantMetadata struct {
 
 // SetTenantMetadata adds tenant information to a Kratos identity's metadata_public
 func (k *KratosAuthClient) SetTenantMetadata(ctx context.Context, uid string, metadata TenantMetadata) error {
-	existing, _, err := k.adminClient.IdentityAPI.GetIdentity(ctx, uid).Execute()
-	if err != nil {
-		return auth.ConvertKratosError(err)
-	}
-
-	// Get or create metadata_public with type assertion
-	metadataPublic := make(map[string]interface{})
-	if existing.MetadataPublic != nil {
-		if mp, ok := existing.MetadataPublic.(map[string]interface{}); ok {
-			metadataPublic = mp
+	_, err := k.changeIdentity(ctx, uid, func(existing *ory.Identity, body *ory.UpdateIdentityBody) error {
+		held := publicMetadata(existing)
+		held["tenant_id"] = metadata.TenantID
+		if metadata.Subdomain != "" {
+			held["subdomain"] = metadata.Subdomain
 		}
-	}
-
-	// Update tenant metadata
-	metadataPublic["tenant_id"] = metadata.TenantID
-	if metadata.Subdomain != "" {
-		metadataPublic["subdomain"] = metadata.Subdomain
-	}
-	if metadata.TenantName != "" {
-		metadataPublic["tenant_name"] = metadata.TenantName
-	}
-	if len(metadata.Roles) > 0 {
-		metadataPublic["roles"] = metadata.Roles
-	}
-
-	// Update identity with new metadata
-	state := ""
-	if existing.State != nil {
-		state = string(*existing.State)
-	}
-
-	// Type assert traits
-	traits, ok := existing.Traits.(map[string]interface{})
-	if !ok {
-		traits = make(map[string]interface{})
-	}
-
-	updateBody := *ory.NewUpdateIdentityBody(existing.SchemaId, state, traits)
-	updateBody.MetadataPublic = metadataPublic
-
-	_, _, err = k.adminClient.IdentityAPI.UpdateIdentity(ctx, uid).UpdateIdentityBody(updateBody).Execute()
-	return auth.ConvertKratosError(err)
+		if metadata.TenantName != "" {
+			held["tenant_name"] = metadata.TenantName
+		}
+		if len(metadata.Roles) > 0 {
+			held["roles"] = metadata.Roles
+		}
+		body.MetadataPublic = held
+		return nil
+	})
+	return err
 }
 
 // GetTenantMetadata retrieves tenant information from a Kratos identity

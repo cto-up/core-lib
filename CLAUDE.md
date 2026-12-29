@@ -40,6 +40,9 @@ make release VERSION=v1.0.0 NOTES="Description"
 
 **Tests use Testcontainers** — Docker must be running to execute integration tests (they spin up a pgvector container automatically).
 
+Without Docker, name a Postgres server that has pgvector: each test creates its own database there and drops it.
+`CORE_TEST_SERVER_DSN='postgres://user:password@localhost:5432/postgres?sslmode=disable' go test -tags testutils ./...`
+
 ## Architecture
 
 ### Layered Structure (contract-first)

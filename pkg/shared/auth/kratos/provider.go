@@ -316,48 +316,30 @@ func (k *KratosAuthClient) CreateUser(ctx context.Context, user *auth.UserToCrea
 }
 
 func (k *KratosAuthClient) UpdateUser(ctx context.Context, uid string, user *auth.UserToUpdate) (*auth.UserRecord, error) {
-	// Get existing
-	existing, _, err := k.adminClient.IdentityAPI.GetIdentity(ctx, uid).Execute()
-	if err != nil {
-		log.Err(err).Msg("Failed to get identity")
-		return nil, auth.ConvertKratosError(err)
-	}
-
-	traits := existing.Traits.(map[string]interface{})
-
-	if emailPtr := user.GetEmail(); emailPtr != nil {
-		// Dereference to get the value, then transform it
-		cleanEmail := strings.ToLower(strings.TrimSpace(*emailPtr))
-
-		// Assign the new string to your map (original pointer remains unchanged)
-		traits["email"] = cleanEmail
-	}
-
-	state := ""
-	if existing.State != nil {
-		state = string(*existing.State)
-	}
-	updateBody := *ory.NewUpdateIdentityBody(existing.SchemaId, state, traits)
-
-	if password := user.GetPassword(); password != nil {
-		// In Kratos, updating password via identity update requires credentials
-		updateBody.Credentials = &ory.IdentityWithCredentials{
-			Password: &ory.IdentityWithCredentialsPassword{
-				Config: &ory.IdentityWithCredentialsPasswordConfig{
-					Password: password,
-				},
-			},
+	log := util.GetLoggerFromCtx(ctx)
+	updated, err := k.changeIdentity(ctx, uid, func(_ *ory.Identity, body *ory.UpdateIdentityBody) error {
+		if email := user.GetEmail(); email != nil {
+			body.Traits["email"] = strings.ToLower(strings.TrimSpace(*email))
 		}
-	}
-
-	updated, _, err := k.adminClient.IdentityAPI.UpdateIdentity(ctx, uid).UpdateIdentityBody(updateBody).Execute()
+		if password := user.GetPassword(); password != nil {
+			// In Kratos, updating password via identity update requires credentials
+			body.Credentials = &ory.IdentityWithCredentials{
+				Password: &ory.IdentityWithCredentialsPassword{
+					Config: &ory.IdentityWithCredentialsPasswordConfig{
+						Password: password,
+					},
+				},
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		log.Err(err).Msg("Failed to update identity")
-		return nil, auth.ConvertKratosError(err)
+		return nil, err
 	}
 
 	if verified := user.GetEmailVerified(); verified != nil {
-		if updated, err = k.setEmailVerified(ctx, updated, *verified); err != nil {
+		if updated, err = k.setEmailVerified(ctx, uid, *verified); err != nil {
 			return nil, err
 		}
 	}
@@ -368,32 +350,42 @@ func (k *KratosAuthClient) UpdateUser(ctx context.Context, uid string, user *aut
 // setEmailVerified marks the identity's email verifiable address. Kratos keeps
 // verification on the address, not in the traits, so the identity update above
 // cannot carry it; EmailVerified on the user record is read back from here.
-func (k *KratosAuthClient) setEmailVerified(ctx context.Context, ident *ory.Identity, verified bool) (*ory.Identity, error) {
-	email, _ := ident.Traits.(map[string]interface{})["email"].(string)
+func (k *KratosAuthClient) setEmailVerified(ctx context.Context, uid string, verified bool) (*ory.Identity, error) {
 	status := "pending"
 	if verified {
 		status = "completed"
 	}
-	var patch []ory.JsonPatch
-	for i, addr := range ident.VerifiableAddresses {
-		if addr.Via != "email" || !strings.EqualFold(addr.Value, email) {
-			continue
+	var changed *ory.Identity
+	err := auth.WithIdentityLock(ctx, uid, func(ctx context.Context) error {
+		ident, _, err := k.adminClient.IdentityAPI.GetIdentity(ctx, uid).Execute()
+		if err != nil {
+			return auth.ConvertKratosError(err)
 		}
-		patch = append(patch,
-			ory.JsonPatch{Op: "replace", Path: fmt.Sprintf("/verifiable_addresses/%d/verified", i), Value: verified},
-			ory.JsonPatch{Op: "replace", Path: fmt.Sprintf("/verifiable_addresses/%d/status", i), Value: status},
-		)
-	}
-	if len(patch) == 0 {
-		return ident, nil
-	}
-	patched, _, err := k.adminClient.IdentityAPI.PatchIdentity(ctx, ident.Id).JsonPatch(patch).Execute()
+		changed = ident
+		traits, _ := ident.Traits.(map[string]interface{})
+		email, _ := traits["email"].(string)
+		var patch []ory.JsonPatch
+		for i, addr := range ident.VerifiableAddresses {
+			if addr.Via != "email" || !strings.EqualFold(addr.Value, email) {
+				continue
+			}
+			patch = append(patch,
+				ory.JsonPatch{Op: "replace", Path: fmt.Sprintf("/verifiable_addresses/%d/verified", i), Value: verified},
+				ory.JsonPatch{Op: "replace", Path: fmt.Sprintf("/verifiable_addresses/%d/status", i), Value: status},
+			)
+		}
+		if len(patch) == 0 {
+			return nil
+		}
+		changed, _, err = k.adminClient.IdentityAPI.PatchIdentity(ctx, uid).JsonPatch(patch).Execute()
+		return auth.ConvertKratosError(err)
+	})
 	if err != nil {
 		logger := util.GetLoggerFromCtx(ctx)
 		logger.Err(err).Msg("Failed to set the email verifiable address")
-		return nil, auth.ConvertKratosError(err)
+		return nil, err
 	}
-	return patched, nil
+	return changed, nil
 }
 
 func (k *KratosAuthClient) DeleteUser(ctx context.Context, uid string) error {
@@ -434,71 +426,40 @@ func (k *KratosAuthClient) GetUserByEmail(ctx context.Context, email string) (*a
 }
 
 func (k *KratosAuthClient) SetCustomUserClaims(ctx context.Context, uid string, customClaims map[string]interface{}) error {
-	log := util.GetLoggerFromCtx(ctx)
-	existing, _, err := k.adminClient.IdentityAPI.GetIdentity(ctx, uid).Execute()
-	if err != nil {
-		log.Err(err).Msg("Failed to get identity")
-		return auth.ConvertKratosError(err)
-	}
-
-	// Get existing traits (don't modify them for roles)
-	traits, ok := existing.Traits.(map[string]interface{})
-	if !ok {
-		traits = make(map[string]interface{})
-	}
-
-	// 1. Prepare Metadata containers
-	metadataPublic, ok := existing.MetadataPublic.(map[string]interface{})
-	if !ok {
-		metadataPublic = make(map[string]interface{})
-	}
-
-	// Ensure tenant_memberships exists in metadata
-	rawMemberships, ok := metadataPublic["tenant_memberships"].([]interface{})
-	if !ok {
-		rawMemberships = []interface{}{}
-	}
-
-	// 2. Process the customClaims map directly
-	// Handle global_roles
-	if globalRoles, exists := customClaims["global_roles"]; exists {
-		metadataPublic["global_roles"] = globalRoles
-	}
-
-	// Handle tenant_memberships (single membership passed as map)
-	if tenantMembership, exists := customClaims["tenant_memberships"]; exists {
-		newMembership, ok := tenantMembership.(map[string]interface{})
-		if ok {
-			newTenantID, hasTenantID := newMembership["tenant_id"].(string)
-			if hasTenantID {
-				// Filter out the existing membership for this specific tenant_id (Replace logic)
-				updatedMemberships := []interface{}{}
-				for _, m := range rawMemberships {
-					mMap, isMap := m.(map[string]interface{})
-					if isMap && mMap["tenant_id"] != newTenantID {
-						updatedMemberships = append(updatedMemberships, m)
-					}
-				}
-				// Add the new membership
-				updatedMemberships = append(updatedMemberships, newMembership)
-				rawMemberships = updatedMemberships
+	_, err := k.changeIdentity(ctx, uid, func(existing *ory.Identity, body *ory.UpdateIdentityBody) error {
+		metadata := publicMetadata(existing)
+		if globalRoles, exists := customClaims["global_roles"]; exists {
+			metadata["global_roles"] = globalRoles
+		}
+		memberships, ok := metadata["tenant_memberships"].([]interface{})
+		if !ok {
+			memberships = []interface{}{}
+		}
+		if membership, ok := customClaims["tenant_memberships"].(map[string]interface{}); ok {
+			if tenantID, ok := membership["tenant_id"].(string); ok {
+				memberships = append(withoutTenant(memberships, tenantID), membership)
 			}
 		}
+		metadata["tenant_memberships"] = memberships
+		body.MetadataPublic = metadata
+		return nil
+	})
+	if err != nil {
+		log := util.GetLoggerFromCtx(ctx)
+		log.Err(err).Str("user_id", uid).Msg("Failed to write the claims of an identity")
 	}
+	return err
+}
 
-	// 3. Save back to metadata
-	metadataPublic["tenant_memberships"] = rawMemberships
-
-	state := ""
-	if existing.State != nil {
-		state = string(*existing.State)
+func withoutTenant(memberships []interface{}, tenantID string) []interface{} {
+	kept := make([]interface{}, 0, len(memberships))
+	for _, m := range memberships {
+		if held, ok := m.(map[string]interface{}); ok && held["tenant_id"] == tenantID {
+			continue
+		}
+		kept = append(kept, m)
 	}
-
-	updateBody := *ory.NewUpdateIdentityBody(existing.SchemaId, state, traits)
-	updateBody.MetadataPublic = metadataPublic
-
-	_, _, err = k.adminClient.IdentityAPI.UpdateIdentity(ctx, uid).UpdateIdentityBody(updateBody).Execute()
-	return auth.ConvertKratosError(err)
+	return kept
 }
 
 // RemoveTenantMembershipClaim drops one tenant from metadata_public.tenant_memberships.
@@ -510,69 +471,39 @@ func (k *KratosAuthClient) SetCustomUserClaims(ctx context.Context, uid string, 
 // without this reports success and revokes nothing.
 func (k *KratosAuthClient) RemoveTenantMembershipClaim(ctx context.Context, uid string, tenantID string) error {
 	log := util.GetLoggerFromCtx(ctx)
-	existing, _, err := k.adminClient.IdentityAPI.GetIdentity(ctx, uid).Execute()
-	if err != nil {
+	_, err := k.changeIdentity(ctx, uid, func(existing *ory.Identity, body *ory.UpdateIdentityBody) error {
+		metadata := publicMetadata(existing)
+		memberships, _ := metadata["tenant_memberships"].([]interface{})
+		kept := withoutTenant(memberships, tenantID)
+		if len(kept) == len(memberships) {
+			return errUnchanged
+		}
+		metadata["tenant_memberships"] = kept
+
+		// The legacy single-tenant mirror is stale the moment it names the tenant
+		// being removed. Left behind, it is a second, contradictory answer to
+		// "which tenant is this identity in".
+		if tid, ok := metadata["tenant_id"].(string); ok && tid == tenantID {
+			delete(metadata, "tenant_id")
+			delete(metadata, "subdomain")
+			delete(metadata, "tenant_name")
+		}
+		body.MetadataPublic = metadata
+		return nil
+	})
+	if auth.IsUserNotFound(err) {
 		// A user row can outlive its identity — records left behind by the
 		// earlier provider have none at all. There is then no claim holding the
 		// tenant, which is exactly what the caller asked for, so removing such a
 		// member must not fail the way it did with "user_not_found".
-		if converted := auth.ConvertKratosError(err); auth.IsUserNotFound(converted) {
-			log.Info().Str("user_id", uid).Str("tenant_id", tenantID).
-				Msg("No identity at the provider — no membership claim to remove")
-			return nil
-		}
-		log.Err(err).Msg("Failed to get identity")
-		return auth.ConvertKratosError(err)
-	}
-
-	metadataPublic, ok := existing.MetadataPublic.(map[string]interface{})
-	if !ok {
-		// No metadata at all means no membership to remove. Not an error: the
-		// caller's goal — "this identity must not hold this tenant" — is met.
+		log.Info().Str("user_id", uid).Str("tenant_id", tenantID).
+			Msg("No identity at the provider — no membership claim to remove")
 		return nil
 	}
-
-	rawMemberships, ok := metadataPublic["tenant_memberships"].([]interface{})
-	if !ok {
-		return nil
+	if err != nil {
+		log.Err(err).Msg("Failed to remove a membership from an identity")
 	}
-
-	kept := make([]interface{}, 0, len(rawMemberships))
-	removed := false
-	for _, m := range rawMemberships {
-		if mMap, isMap := m.(map[string]interface{}); isMap && mMap["tenant_id"] == tenantID {
-			removed = true
-			continue
-		}
-		kept = append(kept, m)
-	}
-	if !removed {
-		return nil
-	}
-	metadataPublic["tenant_memberships"] = kept
-
-	// The legacy single-tenant mirror is stale the moment it names the tenant
-	// being removed. Left behind, it is a second, contradictory answer to
-	// "which tenant is this identity in".
-	if tid, ok := metadataPublic["tenant_id"].(string); ok && tid == tenantID {
-		delete(metadataPublic, "tenant_id")
-		delete(metadataPublic, "subdomain")
-		delete(metadataPublic, "tenant_name")
-	}
-
-	traits, ok := existing.Traits.(map[string]interface{})
-	if !ok {
-		traits = make(map[string]interface{})
-	}
-	state := ""
-	if existing.State != nil {
-		state = string(*existing.State)
-	}
-	updateBody := *ory.NewUpdateIdentityBody(existing.SchemaId, state, traits)
-	updateBody.MetadataPublic = metadataPublic
-
-	_, _, err = k.adminClient.IdentityAPI.UpdateIdentity(ctx, uid).UpdateIdentityBody(updateBody).Execute()
-	return auth.ConvertKratosError(err)
+	return err
 }
 
 // RevokeSessions invalidates every session of an identity.
