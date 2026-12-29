@@ -94,17 +94,25 @@ func TestAnAdminWriteIsRefusedWhenSecondFactorsCannotBeRead(t *testing.T) {
 }
 
 func TestAnAdminWriteFollowsTheSecondFactorsThatWereRead(t *testing.T) {
-	w, reached := adminWrite(t, "/admin-api/v1/x", passwordOnly, identityWith(`{}`))
-	require.True(t, reached, "no second factor to give: %s", w.Body.String())
+	// What Kratos lists for someone who registered no key (office#1421).
+	const noFactor = `{"webauthn":{"type":"webauthn","identifiers":["u1"],"config":{"user_handle":"eA=="}}}`
+	for name, credentials := range map[string]string{"nothing listed": `{}`, "a webauthn entry with no key": noFactor} {
+		w, reached := adminWrite(t, "/admin-api/v1/x", passwordOnly, identityWith(credentials))
+		require.False(t, reached, "an administrator needs a second factor: %s", name)
+		require.Contains(t, w.Body.String(), "session_aal2_required", name)
 
-	w, reached = adminWrite(t, "/admin-api/v1/x", passwordOnly, identityWith(`{"totp":{"type":"totp","identifiers":["u1"]}}`))
+		w, reached = adminWrite(t, "/api/v1/users/me/leave", passwordOnly, identityWith(credentials))
+		require.True(t, reached, "their own account asks only who has one: %s %s", name, w.Body.String())
+	}
+
+	w, reached := adminWrite(t, "/admin-api/v1/x", passwordOnly, identityWith(`{"totp":{"type":"totp","identifiers":["u1"]}}`))
 	require.False(t, reached)
 	require.Equal(t, http.StatusForbidden, w.Code)
 	require.Contains(t, w.Body.String(), "session_aal2_required")
 }
 
 func TestAnAdminWriteAcceptsAnyRecentSecondFactor(t *testing.T) {
-	everyFactor := identityWith(`{"totp":{"type":"totp","identifiers":["u1"]},"webauthn":{"type":"webauthn","identifiers":["u1"]},"lookup_secret":{"type":"lookup_secret","identifiers":["u1"]}}`)
+	everyFactor := identityWith(`{"totp":{"type":"totp","identifiers":["u1"]},"webauthn":{"type":"webauthn","identifiers":["u1"],"config":{"credentials":[{"id":"k1"}]}},"lookup_secret":{"type":"lookup_secret","identifiers":["u1"]}}`)
 	for _, method := range []string{"totp", "webauthn", "lookup_secret"} {
 		t.Run(method, func(t *testing.T) {
 			w, reached := adminWrite(t, "/admin-api/v1/x", secondFactorGiven(method, time.Minute), everyFactor)

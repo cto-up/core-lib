@@ -151,6 +151,12 @@ func (am *AuthMiddleware) MiddlewareFunc() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if reader, ok := am.authProvider.(auth.SecondFactorReader); ok {
+			auth.SetAALReader(c, reader)
+		}
+		if !admitSecondFactor(c, am.authProvider, user) {
+			return
+		}
 		// Check AAL requirements
 		if !am.checkAALRequirements(c) {
 			c.Abort()
@@ -269,17 +275,11 @@ func rolesFromClaims(claims map[string]interface{}) []string {
 func (am *AuthMiddleware) checkPermissions(c *gin.Context, user *auth.AuthenticatedUser) bool {
 	claims := user.Claims
 
-	// Self-service, and therefore exempt from the admin gate below: everything
-	// under /api/v1/users/me acts on the CALLER, resolved from the session and
-	// never from the path. The gate exists to stop one user mutating another; a
-	// learner leaving an organization or closing their own account is neither
-	// (ADR 040). Without this exemption the whole self-service lifecycle is
+	// Self-service is exempt from the admin gate below, which exists to stop one
+	// user mutating another. Without this the whole self-service lifecycle is
 	// reachable only by admins — that is, by nobody who needs it.
-	isSelfService := c.Request.URL.Path == "/api/v1/users/me" ||
-		strings.HasPrefix(c.Request.URL.Path, "/api/v1/users/me/")
-
 	// Only admin users can alter users
-	if !isSelfService &&
+	if !isSelfService(c.Request.URL.Path) &&
 		strings.HasPrefix(c.Request.URL.Path, "/api/v1/users") &&
 		util.Contains(mutatingMethods, c.Request.Method) {
 
@@ -329,56 +329,32 @@ func (am *AuthMiddleware) checkPermissions(c *gin.Context, user *auth.Authentica
 	return true
 }
 
-// checkAALRequirements validates AAL-based access control
+// checkAALRequirements: a write to the administration takes a recent second
+// factor, so an administrator needs one. On their own account a person gives
+// it only when they have one.
 func (am *AuthMiddleware) checkAALRequirements(c *gin.Context) bool {
-	// Check AAL requirements for Kratos provider
-	kratosProvider, ok := am.authProvider.(*kratos.KratosAuthProvider)
-	if !ok {
+	if _, ok := am.authProvider.(*kratos.KratosAuthProvider); !ok {
 		return true
 	}
-
-	// Applies to mutating methods only
+	path := c.Request.URL.Path
 	if !util.Contains(mutatingMethods, c.Request.Method) {
 		return true
 	}
-
-	// Only admin users can alter users
-	if strings.HasPrefix(c.Request.URL.Path, "/api/v1/users") ||
-		strings.HasPrefix(c.Request.URL.Path, "/admin-api") ||
-		strings.HasPrefix(c.Request.URL.Path, "/superadmin-api") {
-		// Check AAL requirements for Kratos provider
-		// Get AAL info (current + available)
-		aalInfo, err := kratosProvider.GetSessionAALInfo(c)
-		if err != nil {
-			log.Err(err).Msg("Failed to get AAL info")
-			status := http.StatusServiceUnavailable
-			if auth.IsUnauthorized(err) {
-				status = http.StatusUnauthorized
-			}
-			c.JSON(status, gin.H{
-				"status":  status,
-				"message": http.StatusText(status),
-			})
-			return false
-		}
-
-		// Check if current AAL equals available AAL
-		// This ensures user has verified their highest available authentication level
-		if aalInfo.Current != aalInfo.Available ||
-			(aalInfo.Current == "aal2" && aalInfo.IsAAL2Recent == false) {
-			authErr := auth.NewAuthError(
-				auth.ErrorCodeSessionAAL2Required,
-				"MFA verification required for this operation",
-			)
-			// Include AAL info in error details
-			c.JSON(http.StatusForbidden, authErr)
-			c.Abort()
-			return false
-		}
-		return true
+	if isSelfService(path) {
+		return auth.RequireSecondFactorIfAny(c, am.authProvider)
 	}
-
+	if strings.HasPrefix(path, "/api/v1/users") ||
+		strings.HasPrefix(path, "/admin-api") ||
+		strings.HasPrefix(path, "/superadmin-api") {
+		return auth.RequireRecentSecondFactor(c, am.authProvider)
+	}
 	return true
+}
+
+// isSelfService: everything under /api/v1/users/me acts on the CALLER,
+// resolved from the session and never from the path (ADR 040).
+func isSelfService(path string) bool {
+	return path == "/api/v1/users/me" || strings.HasPrefix(path, "/api/v1/users/me/")
 }
 
 // GetAuthenticatedUser retrieves the authenticated user from context

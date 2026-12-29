@@ -107,7 +107,9 @@ func (h *MFAHandler) DisableWebAuthn(c *gin.Context) {
 		return
 	}
 
-	if !requireRecentSecondFactor(c, kratosProvider) {
+	// The removal goes through Kratos' admin API, which applies none of the
+	// checks of its settings flow.
+	if !auth.RequireSecondFactorIfAny(c, kratosProvider) {
 		return
 	}
 
@@ -133,30 +135,4 @@ func (h *MFAHandler) DisableWebAuthn(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "WebAuthn disabled successfully",
 	})
-}
-
-// requireRecentSecondFactor refuses a user who has a second factor and has not
-// given it in the last 15 minutes. The removal goes through Kratos' admin API,
-// which applies none of the checks of its settings flow. It writes the response
-// and returns false when the request must stop.
-func requireRecentSecondFactor(c *gin.Context, provider *kratos.KratosAuthProvider) bool {
-	info, err := provider.GetSessionAALInfo(c)
-	if err != nil {
-		logger := util.GetLoggerFromCtx(c.Request.Context())
-		logger.Err(err).Msg("Failed to get AAL info")
-		status := http.StatusServiceUnavailable
-		if auth.IsUnauthorized(err) {
-			status = http.StatusUnauthorized
-		}
-		c.JSON(status, helpers.ErrorResponse(err))
-		return false
-	}
-	if info.Available != "aal2" || (info.Current == "aal2" && info.IsAAL2Recent) {
-		return true
-	}
-	c.JSON(http.StatusForbidden, auth.NewAuthError(
-		auth.ErrorCodeSessionAAL2Required,
-		"MFA verification required for this operation",
-	))
-	return false
 }

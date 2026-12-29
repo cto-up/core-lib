@@ -741,3 +741,11 @@ OFFSET @row_offset;
 -- reactivated meanwhile is left alone and the count says so.
 DELETE FROM core_user_tenant_memberships
 WHERE user_id = $1 AND tenant_id = $2 AND status = 'inactive';
+
+-- name: ListActiveMemberRoles :many
+-- Every person who can enter the tenant, with their roles in it and on the platform.
+SELECT u.id, (utm.roles || u.roles)::text[] AS roles
+FROM core_users u
+INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
+WHERE utm.tenant_id = sqlc.arg(tenant_id) AND utm.status = 'active' AND u.kind = 'person'
+ORDER BY u.id;

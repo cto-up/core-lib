@@ -32,7 +32,7 @@ const (
 )
 
 var (
-	msgOtherTenants = "This person also belongs to another organization; their data there is not yours to export or close. A platform administrator can do it, or they can do it from their account."
+	msgOtherTenants = "This person also belongs to another organization; this would reach their account there too, which is not yours to change. A platform administrator can do it."
 	msgScheduled    = "This account is already scheduled for deletion."
 	msgStillActive  = "Only a removed member can be erased. Remove them from the organization first."
 )

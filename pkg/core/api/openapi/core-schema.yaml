@@ -541,6 +541,19 @@ components:
       $ref: "./parts/users/user-action-schema.yaml"
 
     # MFA related schemas
+    SecondFactorCoverage:
+      type: object
+      description: How many of the tenant's active members have no second factor
+      required: [members, members_without, administrators, administrators_without]
+      properties:
+        members:
+          type: integer
+        members_without:
+          type: integer
+        administrators:
+          type: integer
+        administrators_without:
+          type: integer
     MFAStatus:
       type: object
       required:

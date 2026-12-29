@@ -903,9 +903,15 @@ type ServerInterface interface {
 	// What removing a member from the organization would cost them
 	// (GET /admin-api/v1/users/{userid}/leave-preview)
 	GetMemberLeavePreview(c *gin.Context, userid string)
+	// Reset the second factor of a member who lost theirs
+	// (POST /admin-api/v1/users/{userid}/second-factor-reset)
+	ResetMemberSecondFactor(c *gin.Context, userid string)
 
 	// (GET /api/v1/activity)
 	ListActivity(c *gin.Context, params ListActivityParams)
+	// Count the members without a second factor
+	// (GET /api/v1/configs/second-factor-coverage)
+	GetSecondFactorCoverage(c *gin.Context)
 
 	// (GET /api/v1/configs/tenant-configs)
 	ListTenantConfigs(c *gin.Context, params ListTenantConfigsParams)
@@ -1263,6 +1269,9 @@ type ServerInterface interface {
 
 	// (POST /superadmin-api/v1/tenants/{tenantid}/users/{userid}/roles/{role}/unassign)
 	UnassignRoleFromSuperAdmin(c *gin.Context, tenantid openapi_types.UUID, userid string, role Role)
+	// Reset the second factor of a member who lost theirs
+	// (POST /superadmin-api/v1/tenants/{tenantid}/users/{userid}/second-factor-reset)
+	ResetMemberSecondFactorFromSuperAdmin(c *gin.Context, tenantid openapi_types.UUID, userid string)
 
 	// (POST /superadmin-api/v1/tenants/{tenantid}/users/{userid}/status)
 	UpdateUserStatusFromSuperAdmin(c *gin.Context, tenantid openapi_types.UUID, userid string)
@@ -2135,6 +2144,30 @@ func (siw *ServerInterfaceWrapper) GetMemberLeavePreview(c *gin.Context) {
 	siw.Handler.GetMemberLeavePreview(c, userid)
 }
 
+// ResetMemberSecondFactor operation middleware
+func (siw *ServerInterfaceWrapper) ResetMemberSecondFactor(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "userid" -------------
+	var userid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userid", c.Param("userid"), &userid, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userid: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ResetMemberSecondFactor(c, userid)
+}
+
 // ListActivity operation middleware
 func (siw *ServerInterfaceWrapper) ListActivity(c *gin.Context) {
 
@@ -2199,6 +2232,19 @@ func (siw *ServerInterfaceWrapper) ListActivity(c *gin.Context) {
 	}
 
 	siw.Handler.ListActivity(c, params)
+}
+
+// GetSecondFactorCoverage operation middleware
+func (siw *ServerInterfaceWrapper) GetSecondFactorCoverage(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSecondFactorCoverage(c)
 }
 
 // ListTenantConfigs operation middleware
@@ -5151,6 +5197,39 @@ func (siw *ServerInterfaceWrapper) UnassignRoleFromSuperAdmin(c *gin.Context) {
 	siw.Handler.UnassignRoleFromSuperAdmin(c, tenantid, userid, role)
 }
 
+// ResetMemberSecondFactorFromSuperAdmin operation middleware
+func (siw *ServerInterfaceWrapper) ResetMemberSecondFactorFromSuperAdmin(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "tenantid" -------------
+	var tenantid openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenantid", c.Param("tenantid"), &tenantid, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tenantid: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "userid" -------------
+	var userid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userid", c.Param("userid"), &userid, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userid: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ResetMemberSecondFactorFromSuperAdmin(c, tenantid, userid)
+}
+
 // UpdateUserStatusFromSuperAdmin operation middleware
 func (siw *ServerInterfaceWrapper) UpdateUserStatusFromSuperAdmin(c *gin.Context) {
 
@@ -5234,7 +5313,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/admin-api/v1/users/:userid/export", wrapper.ExportMemberData)
 	router.POST(options.BaseURL+"/admin-api/v1/users/:userid/leave", wrapper.LeaveTenantForMember)
 	router.GET(options.BaseURL+"/admin-api/v1/users/:userid/leave-preview", wrapper.GetMemberLeavePreview)
+	router.POST(options.BaseURL+"/admin-api/v1/users/:userid/second-factor-reset", wrapper.ResetMemberSecondFactor)
 	router.GET(options.BaseURL+"/api/v1/activity", wrapper.ListActivity)
+	router.GET(options.BaseURL+"/api/v1/configs/second-factor-coverage", wrapper.GetSecondFactorCoverage)
 	router.GET(options.BaseURL+"/api/v1/configs/tenant-configs", wrapper.ListTenantConfigs)
 	router.POST(options.BaseURL+"/api/v1/configs/tenant-configs", wrapper.AddTenantConfig)
 	router.DELETE(options.BaseURL+"/api/v1/configs/tenant-configs/:id", wrapper.DeleteTenantConfig)
@@ -5354,5 +5435,6 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.DELETE(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/remove-from-tenant", wrapper.RemoveUserFromTenantFromSuperAdmin)
 	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/roles/:role/assign", wrapper.AssignRoleFromSuperAdmin)
 	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/roles/:role/unassign", wrapper.UnassignRoleFromSuperAdmin)
+	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/second-factor-reset", wrapper.ResetMemberSecondFactorFromSuperAdmin)
 	router.POST(options.BaseURL+"/superadmin-api/v1/tenants/:tenantid/users/:userid/status", wrapper.UpdateUserStatusFromSuperAdmin)
 }

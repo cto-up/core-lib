@@ -23,7 +23,7 @@ type mfaSession struct {
 	credentials string // the identity's second factors, as Kratos lists them
 }
 
-const hasSecurityKey = `{"webauthn":{"type":"webauthn","identifiers":["u1"]}}`
+const hasSecurityKey = `{"webauthn":{"type":"webauthn","identifiers":["u1"],"config":{"credentials":[{"id":"k1"}]}}}`
 
 // deleteWebAuthn sends DELETE /api/v1/mfa/webauthn through the real middleware,
 // provider and handler, against a fake Kratos. removed says whether Kratos was

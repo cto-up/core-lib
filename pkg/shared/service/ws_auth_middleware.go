@@ -41,6 +41,9 @@ func NewWSAuthMiddleware(authProvider auth.AuthProvider) gin.HandlerFunc {
 		c.Set(auth.AUTH_USER_ID, user.UserID)
 		c.Set(auth.AUTH_CLAIMS, user.Claims)
 
+		if !admitSecondFactor(c, authProvider, user) {
+			return
+		}
 		c.Next()
 	}
 }

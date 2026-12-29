@@ -116,6 +116,41 @@ func (q *Queries) GetTenantConfigByName(ctx context.Context, arg GetTenantConfig
 	return i, err
 }
 
+const listTenantConfigValues = `-- name: ListTenantConfigValues :many
+SELECT "name", "value" FROM core_tenant_configs
+WHERE tenant_id = $1::text AND "name" = ANY($2::text[])
+`
+
+type ListTenantConfigValuesParams struct {
+	TenantID string   `json:"tenant_id"`
+	Names    []string `json:"names"`
+}
+
+type ListTenantConfigValuesRow struct {
+	Name  string      `json:"name"`
+	Value pgtype.Text `json:"value"`
+}
+
+func (q *Queries) ListTenantConfigValues(ctx context.Context, arg ListTenantConfigValuesParams) ([]ListTenantConfigValuesRow, error) {
+	rows, err := q.db.Query(ctx, listTenantConfigValues, arg.TenantID, arg.Names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantConfigValuesRow{}
+	for rows.Next() {
+		var i ListTenantConfigValuesRow
+		if err := rows.Scan(&i.Name, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantConfigs = `-- name: ListTenantConfigs :many
 SELECT id, name, value, user_id, tenant_id, created_at, updated_at FROM core_tenant_configs
 WHERE tenant_id = $3::text

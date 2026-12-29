@@ -53,6 +53,9 @@ func (exh *TenantConfigHandler) AddTenantConfig(c *gin.Context) {
 	if helpers.AbortIfRefused(c, checkCap(c, req.Name, req.Value, func() (string, error) { return "", nil })) {
 		return
 	}
+	if !exh.mayWriteSecondFactorSetting(c, req.Name, req.Value) {
+		return
+	}
 	tenantConfig, err := exh.store.CreateTenantConfig(c,
 		repository.CreateTenantConfigParams{
 			UserID:   userID.(string),
@@ -96,6 +99,9 @@ func (exh *TenantConfigHandler) UpdateTenantConfig(c *gin.Context, id uuid.UUID)
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return
 	}
+	if !exh.mayTouchStoredSetting(c, tenantID.(string), id) || !exh.mayWriteSecondFactorSetting(c, req.Name, req.Value) {
+		return
+	}
 	_, err := exh.store.UpdateTenantConfig(c,
 		repository.UpdateTenantConfigParams{
 			ID:       id,
@@ -131,6 +137,9 @@ func (exh *TenantConfigHandler) DeleteTenantConfig(c *gin.Context, id uuid.UUID)
 	if !exists {
 		logger.Error().Msg("TenantID not found")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorStringResponse("TenantID not found"))
+		return
+	}
+	if !exh.mayTouchStoredSetting(c, tenantID.(string), id) {
 		return
 	}
 	_, err := exh.store.DeleteTenantConfig(c, repository.DeleteTenantConfigParams{

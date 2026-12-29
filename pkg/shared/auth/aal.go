@@ -20,18 +20,31 @@ type AALInfo struct {
 	IsAAL2Recent bool   // True if user recently verified AAL2 (used for grace periods)
 }
 
-// GetAALInfo retrieves the AAL information from context
+// auth_aal_reader holds the SecondFactorReader of a signed-in request.
+const authAALReaderKey = "auth_aal_reader"
+
+// SetAALReader lets GetAALInfo and RequireAAL2StepUp read the session's level
+// when a handler asks for it.
+func SetAALReader(c *gin.Context, reader SecondFactorReader) { c.Set(authAALReaderKey, reader) }
+
+func readAALInfo(c *gin.Context) (*AALInfo, error) {
+	if info, ok := c.Value(AUTH_AAL_INFO_KEY).(*AALInfo); ok {
+		return info, nil
+	}
+	if reader, ok := c.Value(authAALReaderKey).(SecondFactorReader); ok {
+		return reader.GetSessionAALInfo(c)
+	}
+	return &AALInfo{Current: "aal1", Available: "aal1"}, nil
+}
+
+// GetAALInfo returns the session's AAL information, a password-only session
+// when it cannot be read.
 func GetAALInfo(c *gin.Context) *AALInfo {
-	if aalInfo, exists := c.Get(AUTH_AAL_INFO_KEY); exists {
-		if info, ok := aalInfo.(*AALInfo); ok {
-			return info
-		}
+	info, err := readAALInfo(c)
+	if err != nil {
+		return &AALInfo{Current: "aal1", Available: "aal1"}
 	}
-	return &AALInfo{
-		Current:    "aal1",
-		Available:  "aal1",
-		CanUpgrade: false,
-	}
+	return info
 }
 
 // RequireAAL2StepUp enforces a step-up to AAL2 (MFA) for a sensitive
@@ -51,14 +64,19 @@ func GetAALInfo(c *gin.Context) *AALInfo {
 //     Returning session_aal2_required there would loop them into a flow they
 //     cannot complete.
 func RequireAAL2StepUp(c *gin.Context) bool {
-	info := GetAALInfo(c)
-	if info != nil && info.Current == "aal2" {
+	info, err := readAALInfo(c)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"message": "Your sign-in could not be checked; try again"})
+		return false
+	}
+	if info.Current == "aal2" {
 		return true
 	}
 
-	if info != nil && info.Available == "aal2" {
+	if info.Available == "aal2" {
 		c.JSON(http.StatusForbidden, gin.H{
 			"id":      ErrorCodeSessionAAL2Required,
+			"code":    ErrorCodeSessionAAL2Required, // what core-fe-lib's interceptor reads
 			"message": "This action requires two-factor verification.",
 		})
 		c.Abort()

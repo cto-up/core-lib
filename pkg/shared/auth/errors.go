@@ -28,10 +28,13 @@ const (
 	ErrorCodeTenantNotFound      = "tenant-not-found"
 	ErrorCodeSessionAAL2Required = "session_aal2_required"
 	ErrorCodeMFANotConfigured    = "mfa_not_configured"
-	ErrorCodeInvalidToken        = "invalid_token"
-	ErrorCodeUserNotFound        = "user_not_found"
-	ErrorCodeUnauthorized        = "unauthorized"
-	ErrorCodeForbidden           = "forbidden"
+	// ErrorCodeMFARequired: the tenant requires a second factor and this person
+	// has none. The frontend opens the Security page, where they add one.
+	ErrorCodeMFARequired  = "mfa_required"
+	ErrorCodeInvalidToken = "invalid_token"
+	ErrorCodeUserNotFound = "user_not_found"
+	ErrorCodeUnauthorized = "unauthorized"
+	ErrorCodeForbidden    = "forbidden"
 )
 
 // Helper functions for error checking

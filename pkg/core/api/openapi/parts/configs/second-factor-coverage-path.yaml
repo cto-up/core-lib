@@ -1,0 +1,13 @@
+get:
+  summary: Count the members without a second factor
+  description: >
+    For the tenant's administrators: how many people auth.mfa.required and
+    auth.mfa.required_for_admins would stop until they add a second factor.
+  operationId: getSecondFactorCoverage
+  responses:
+    "200":
+      description: The counts
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/SecondFactorCoverage"

@@ -1085,6 +1085,14 @@ type PublicTenantSchema struct {
 // Role defines model for Role.
 type Role string
 
+// SecondFactorCoverage How many of the tenant's active members have no second factor
+type SecondFactorCoverage struct {
+	Administrators        int `json:"administrators"`
+	AdministratorsWithout int `json:"administrators_without"`
+	Members               int `json:"members"`
+	MembersWithout        int `json:"members_without"`
+}
+
 // SettingsFlow Kratos settings flow object (simplified representation)
 type SettingsFlow struct {
 	// ExpiresAt When the flow expires

@@ -952,6 +952,40 @@ func (q *Queries) IsUserMemberOfTenant(ctx context.Context, arg IsUserMemberOfTe
 	return is_member, err
 }
 
+const listActiveMemberRoles = `-- name: ListActiveMemberRoles :many
+SELECT u.id, (utm.roles || u.roles)::text[] AS roles
+FROM core_users u
+INNER JOIN core_user_tenant_memberships utm ON u.id = utm.user_id
+WHERE utm.tenant_id = $1 AND utm.status = 'active' AND u.kind = 'person'
+ORDER BY u.id
+`
+
+type ListActiveMemberRolesRow struct {
+	ID    string   `json:"id"`
+	Roles []string `json:"roles"`
+}
+
+// Every person who can enter the tenant, with their roles in it and on the platform.
+func (q *Queries) ListActiveMemberRoles(ctx context.Context, tenantID string) ([]ListActiveMemberRolesRow, error) {
+	rows, err := q.db.Query(ctx, listActiveMemberRoles, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveMemberRolesRow{}
+	for rows.Next() {
+		var i ListActiveMemberRolesRow
+		if err := rows.Scan(&i.ID, &i.Roles); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllUserTenantMemberships = `-- name: ListAllUserTenantMemberships :many
 SELECT 
     utm.id, utm.user_id, utm.tenant_id, utm.status, utm.invited_by, utm.invited_at, utm.joined_at, utm.created_at, utm.updated_at, utm.roles, utm.feature_licenses, utm.dormant_purged_at,

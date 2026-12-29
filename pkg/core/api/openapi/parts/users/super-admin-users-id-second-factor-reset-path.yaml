@@ -1,0 +1,40 @@
+post:
+  summary: Reset the second factor of a member who lost theirs
+  description: >
+    Removes every second factor of the member, recovery codes included, signs
+    them out everywhere and tells them by email. The caller gives their own
+    second factor first (403 session_aal2_required). The tenant is the one named in the path.
+  operationId: resetMemberSecondFactorFromSuperAdmin
+  parameters:
+    - name: tenantid
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: userid
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    "204":
+      description: Reset
+    "403":
+      description: The caller acted on themselves, on somebody who outranks them, or without their own second factor
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/ErrorSchema"
+    "404":
+      description: The user is not an active member of this tenant
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/ErrorSchema"
+    "409":
+      description: Refused with `member_of_other_tenants`; a super admin can do it
+      content:
+        application/json:
+          schema:
+            $ref: "../../core-schema.yaml#/components/schemas/MemberActionRefusal"

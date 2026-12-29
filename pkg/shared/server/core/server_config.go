@@ -268,6 +268,7 @@ func initializeServerConfig(connPool *pgxpool.Pool, cors gin.HandlerFunc, limits
 		service.NewLastSeenRecorder(coreStore),
 	)
 	service.SetPersonalDataAccessStore(coreStore)
+	service.SetSecondFactorSettings(coreStore)
 	recipientKey, err := sharedconfig.MailRecipientKey()
 	if err != nil {
 		log.Fatal().Err(err).Msg("The email delivery log needs MAIL_RECIPIENT_KEY (base64 of 32 random bytes: openssl rand -base64 32)")

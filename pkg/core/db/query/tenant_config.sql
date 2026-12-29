@@ -44,3 +44,6 @@ DELETE FROM core_tenant_configs
 WHERE id = $1 and tenant_id = sqlc.arg('tenant_id')::text
 RETURNING id
 ;
+-- name: ListTenantConfigValues :many
+SELECT "name", "value" FROM core_tenant_configs
+WHERE tenant_id = sqlc.arg('tenant_id')::text AND "name" = ANY(sqlc.arg('names')::text[]);

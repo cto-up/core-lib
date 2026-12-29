@@ -47,6 +47,7 @@ type AuthenticatedUser struct {
 	UserID            string                 `json:"user_id"`
 	Email             string                 `json:"email"`
 	EmailVerified     bool                   `json:"email_verified"`
+	AAL               string                 `json:"-"` // The session's assurance level: "aal2" once a second factor was given
 	Claims            map[string]interface{} `json:"claims"`
 	TenantID          string                 `json:"tenant_id,omitempty"`
 	TenantMemberships []TenantMembership     `json:"tenant_memberships,omitempty"` // List of tenant memberships with roles
@@ -203,6 +204,8 @@ type ActionCodeSettings struct {
 type Token struct {
 	UID    string
 	Claims map[string]interface{}
+	// AAL is the session's assurance level: "aal2" once a second factor was given.
+	AAL string
 }
 
 // AuthClient defines the interface for authentication operations

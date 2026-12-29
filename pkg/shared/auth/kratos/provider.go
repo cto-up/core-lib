@@ -127,6 +127,7 @@ func (k *KratosAuthProvider) verifyCredentialWithTenantID(ctx context.Context, t
 		UserID:            token.UID,
 		Email:             email,
 		EmailVerified:     emailVerified,
+		AAL:               token.AAL,
 		Claims:            claims,
 		TenantID:          tenantID,
 		TenantMemberships: []auth.TenantMembership{},
@@ -780,10 +781,11 @@ func (k *KratosAuthClient) VerifySessionCredential(ctx context.Context, cred aut
 			Msg("No metadata_public found in session identity")
 	}
 
-	return &auth.Token{
-		UID:    session.Identity.Id,
-		Claims: claims,
-	}, nil
+	token := &auth.Token{UID: session.Identity.Id, Claims: claims}
+	if session.AuthenticatorAssuranceLevel != nil {
+		token.AAL = string(*session.AuthenticatorAssuranceLevel)
+	}
+	return token, nil
 }
 
 func (k *KratosAuthClient) EmailVerificationLinkWithSettings(ctx context.Context, email string, settings *auth.ActionCodeSettings) (string, error) {
@@ -905,6 +907,14 @@ type MFAStatus struct {
 	AAL              string   `json:"aal"` // Current Authenticator Assurance Level
 }
 
+// hasSecurityKey counts registered keys, not identifiers: Kratos gives every
+// identity whose schema names a webauthn identifier an entry holding one, key
+// or no key (office#1421).
+func hasSecurityKey(credentials map[string]ory.IdentityCredentials) bool {
+	keys, _ := credentials["webauthn"].Config["credentials"].([]interface{})
+	return len(keys) > 0
+}
+
 // hasAnyMFAConfigured checks if user has any MFA method configured
 func hasAnyMFAConfigured(credentials map[string]ory.IdentityCredentials) bool {
 	// Check TOTP
@@ -914,11 +924,8 @@ func hasAnyMFAConfigured(credentials map[string]ory.IdentityCredentials) bool {
 		}
 	}
 
-	// Check WebAuthn
-	if webauthnCred, exists := credentials["webauthn"]; exists {
-		if len(webauthnCred.Identifiers) > 0 {
-			return true
-		}
+	if hasSecurityKey(credentials) {
+		return true
 	}
 
 	// Check lookup_secret (recovery codes)
@@ -1106,7 +1113,6 @@ func (k *KratosAuthProvider) GetMFAStatus(c *gin.Context) (MFAStatus, error) {
 // parseMFAStatusFromIdentity extracts MFA configuration from identity credentials
 func parseMFAStatusFromIdentity(identity *ory.Identity, aal string) MFAStatus {
 	totpEnabled := false
-	webauthnEnabled := false
 	recoveryCodesSet := false
 
 	// Default response if credentials are not available
@@ -1136,22 +1142,7 @@ func parseMFAStatusFromIdentity(identity *ory.Identity, aal string) MFAStatus {
 		}
 	}
 
-	// Check WebAuthn credential
-	if webauthnCred, exists := credentials["webauthn"]; exists {
-
-		// Check config.credentials array (contains registered devices)
-		// This is a more detailed check that shows how many devices are registered
-		if !webauthnEnabled && webauthnCred.Config != nil {
-			configMap := webauthnCred.Config
-			if credsArray, hasCreds := configMap["credentials"].([]interface{}); hasCreds && len(credsArray) > 0 {
-				webauthnEnabled = true
-				log.Debug().
-					Int("device_count", len(credsArray)).
-					Msg("✅ WebAuthn enabled (devices)")
-			}
-		}
-
-	}
+	webauthnEnabled := hasSecurityKey(credentials)
 
 	// Check lookup_secret credential (recovery codes)
 	if lookupCred, exists := credentials["lookup_secret"]; exists {
