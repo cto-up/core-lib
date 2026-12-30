@@ -119,6 +119,9 @@ func (s *UserTenantMembershipService) InviteUserReportingEmail(ctx context.Conte
 	if len(roles) == 0 {
 		roles = []core.Role{core.USER}
 	}
+	if err := auth.MayInvite(ctx, tenantID, email); err != nil {
+		return repository.CoreUserTenantMembership{}, InvitationEmail{}, err
+	}
 
 	user, err := s.store.GetUserByEmailGlobal(ctx, email)
 	if err != nil {

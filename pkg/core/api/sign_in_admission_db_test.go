@@ -25,6 +25,7 @@ type admissionRules struct {
 	auth.SignInRules
 	admit func(auth.SignIn, *auth.Membership) (auth.Admission, error)
 	stop  error
+	out   error
 }
 
 func (r admissionRules) Admit(_ context.Context, _ string, s auth.SignIn, m *auth.Membership) (auth.Admission, error) {
@@ -32,6 +33,8 @@ func (r admissionRules) Admit(_ context.Context, _ string, s auth.SignIn, m *aut
 }
 
 func (r admissionRules) MayStopAdministering(context.Context, string, string) error { return r.stop }
+
+func (r admissionRules) MayInvite(context.Context, string, string) error { return r.out }
 
 // ssoIdentity is an identity provider that holds one account.
 type ssoIdentity struct {
@@ -159,6 +162,15 @@ func TestSignInRulesAtTheEndOfASignIn(t *testing.T) {
 		t.Cleanup(func() { access.RegisterSeatGuard(nil) })
 		rules(t, admissionRules{admit: admits("USER")})
 		require.Equal(t, http.StatusPaymentRequired, completeSignIn(t, store, &ssoIdentity{uid: "eve"}).Code)
+	})
+
+	t.Run("somebody their directory keeps out is not invited", func(t *testing.T) {
+		bob := person(t, "bob", service.StatusInactive, "USER")
+		refusal := &auth.SignInRefusal{Status: http.StatusConflict, Code: "sso_kept_out"}
+		rules(t, admissionRules{out: refusal})
+		_, err := service.NewUserTenantMembershipServiceWithAuth(store, bob).InviteUser(ctx, "bob@alpha.com", "alpha", nil, "owner", "")
+		require.ErrorIs(t, err, error(refusal))
+		require.Equal(t, service.StatusInactive, row(t, "bob").Status)
 	})
 
 	t.Run("who may not stop administering is neither demoted nor removed", func(t *testing.T) {

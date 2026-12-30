@@ -261,6 +261,11 @@ func (uh *UserAdminHandler) importUser(c *gin.Context, client auth.AuthClient, t
 	}
 
 	logger := util.GetLoggerFromCtx(c.Request.Context())
+	if err := auth.MayInvite(c, tenantID, req.Email); err != nil {
+		fail(err.Error())
+		r.failed++
+		return
+	}
 	if _, err := uh.userService.CreateUser(c, client, tenantID, req, nil); err != nil {
 		logger.Err(err).Msg("Failed to create user")
 		if auth.IsEmailAlreadyExists(err) {

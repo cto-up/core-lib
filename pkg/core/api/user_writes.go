@@ -68,6 +68,9 @@ func (o *userOps) addUser(c *gin.Context, scope TenantScope) {
 
 	silent := req.Silent != nil && *req.Silent
 
+	if target.id != "" && auth.AbortIfSignInRefused(c, auth.MayInvite(c, target.id, req.Email)) {
+		return
+	}
 	user, err := o.userService.CreateUser(c, client, target.id, req, nil)
 	if helpers.AbortIfRefused(c, err) {
 		return
@@ -384,6 +387,19 @@ func (o *userOps) addUserMembership(c *gin.Context, scope TenantScope, userID st
 	if !ok {
 		return
 	}
+	person, err := o.store.GetSharedUserByID(c, userID)
+	if err == nil {
+		err = auth.MayInvite(c, target.id, person.Email.String)
+	}
+	if auth.AbortIfSignInRefused(c, err) {
+		return
+	}
+	if err != nil {
+		logger.Err(err).Msg("Failed to check whether the user may be added")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return
+	}
+
 	if err := o.userService.AddUserToTenant(c, client, target.id, userID, roles, byUserID); err != nil {
 		logger.Err(err).Msg("Failed to add user to tenant")
 		c.JSON(addMemberStatus(err), helpers.ErrorResponse(err))

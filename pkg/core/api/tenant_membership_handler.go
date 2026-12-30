@@ -371,6 +371,9 @@ func (h *TenantMembershipHandler) InviteUserToTenant(c *gin.Context) {
 	}
 
 	m, email, err := h.membershipService.InviteUserReportingEmail(c.Request.Context(), req.Email, tenantID, toRoles(req.Roles), inviterID, acceptURL)
+	if auth.AbortIfSignInRefused(c, err) {
+		return
+	}
 	if err != nil {
 		logger.Err(err).Str("tenant_id", tenantID).Msg("Failed to invite user")
 		c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))

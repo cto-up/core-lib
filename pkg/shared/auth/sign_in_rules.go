@@ -46,6 +46,8 @@ type SignInRules interface {
 	MayAct(ctx context.Context, tenantID, sessionID string, u *AuthenticatedUser) error
 	// MayStopAdministering answers before a member is removed, demoted, or leaves.
 	MayStopAdministering(ctx context.Context, tenantID, userID string) error
+	// MayInvite answers before an administrator adds or invites an email.
+	MayInvite(ctx context.Context, tenantID, email string) error
 }
 
 var signInRules atomic.Pointer[SignInRules]
@@ -76,6 +78,13 @@ func MayAct(ctx context.Context, tenantID, sessionID string, u *AuthenticatedUse
 func MayStopAdministering(ctx context.Context, tenantID, userID string) error {
 	if r := signInRules.Load(); r != nil {
 		return (*r).MayStopAdministering(ctx, tenantID, userID)
+	}
+	return nil
+}
+
+func MayInvite(ctx context.Context, tenantID, email string) error {
+	if r := signInRules.Load(); r != nil {
+		return (*r).MayInvite(ctx, tenantID, email)
 	}
 	return nil
 }
