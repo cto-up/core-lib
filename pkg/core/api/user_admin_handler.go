@@ -114,16 +114,8 @@ func (uh *UserAdminHandler) ResetPasswordRequestByAdmin(c *gin.Context, userID s
 		return
 	}
 
-	user, err := uh.userService.GetUserByTenantIDByID(c, tenantID.(string), userID)
-	if err != nil {
-		logger.Err(err).Msg("Failed to get user by ID")
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	if user.Email != req.Email {
-		logger.Error().Msg("Email does not match user ID")
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid email"})
+	user, ok := mayResetPassword(c, uh.store, uh.userService, tenantID.(string), userID, req.Email)
+	if !ok {
 		return
 	}
 
@@ -139,7 +131,7 @@ func (uh *UserAdminHandler) ResetPasswordRequestByAdmin(c *gin.Context, userID s
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get auth client"})
 		return
 	}
-	if err := resetPasswordRequest(c, baseAuthClient, url, req.Email); err != nil {
+	if err := resetPasswordRequest(c, baseAuthClient, url, user.Email); err != nil {
 		logger.Err(err).Msg("Failed to send password reset email")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return

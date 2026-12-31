@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -74,5 +75,19 @@ func TestReactivateUserInTenant_Integration(t *testing.T) {
 		err := svc.ReactivateUserInTenant(customerAdmin, identity, "t1", "invited")
 		assert.ErrorIs(t, err, ErrNotTenantMember)
 		assert.Equal(t, "pending", status("invited"))
+	})
+
+	// office#1492
+	t.Run("takes a seat only for a member who gave theirs back", func(t *testing.T) {
+		RegisterSeatGuard(func(context.Context, string, []core.Role) error { return errors.New("full") })
+		t.Cleanup(func() { RegisterSeatGuard(nil) })
+		exec(`UPDATE core_user_tenant_memberships SET status = 'inactive' WHERE user_id = 'removed'`)
+		identity.set = map[string]map[string]interface{}{}
+		assert.ErrorIs(t, svc.ReactivateUserInTenant(customerAdmin, identity, "t1", "removed"), ErrSeatRefused)
+		assert.Equal(t, "inactive", status("removed"))
+		assert.Empty(t, identity.set)
+
+		exec(`UPDATE core_user_tenant_memberships SET status = 'active' WHERE user_id = 'removed'`)
+		assert.NoError(t, svc.ReactivateUserInTenant(customerAdmin, identity, "t1", "removed"))
 	})
 }

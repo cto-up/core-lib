@@ -116,9 +116,6 @@ func (uh *UserHandler) ResetPasswordRequestBySuperAdmin(c *gin.Context, tenantId
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	// We need to check authorization here too. But uh is UserHandler or UserSuperAdminHandler?
-	// The receiver in ResetPasswordRequestBySuperAdmin is UserHandler!
-	// Wait, I should probably check it anyway.
 	if auth.IsReseller(c) {
 		authTenantID := c.GetString(auth.AUTH_TENANT_ID_KEY)
 		if !tenant.ResellerID.Valid || tenant.ResellerID.String != authTenantID {
@@ -128,6 +125,11 @@ func (uh *UserHandler) ResetPasswordRequestBySuperAdmin(c *gin.Context, tenantId
 	} else if !auth.IsSuperAdmin(c) {
 		logger.Error().Msg("Not allowed to perform this operation")
 		c.JSON(http.StatusForbidden, helpers.ErrorResponse(errors.New("not allowed to perform this operation")))
+		return
+	}
+
+	user, ok := mayResetPassword(c, uh.store, uh.userService, tenant.TenantID, userID, req.Email)
+	if !ok {
 		return
 	}
 
@@ -145,7 +147,7 @@ func (uh *UserHandler) ResetPasswordRequestBySuperAdmin(c *gin.Context, tenantId
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get auth client"})
 		return
 	}
-	err = resetPasswordRequest(c, baseAuthClient, url, req.Email)
+	err = resetPasswordRequest(c, baseAuthClient, url, user.Email)
 	if err != nil {
 		logger.Err(err).Msg("Failed to send password reset email")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -117,6 +118,22 @@ func checkTenant(name, subdomain string, current repository.CoreTenant) error {
 	return nil
 }
 
+// resellerOfNew is the reseller a new organization belongs to: the caller's own
+// when they act for one. Only a super admin names another (office#1490).
+func resellerOfNew(c *gin.Context, requested *string) (pgtype.Text, error) {
+	var own string
+	if claims, _ := c.Value(auth.AUTH_CLAIMS).(map[string]interface{}); claims[auth.TENANT_IS_RESELLER] == true {
+		own = c.GetString(auth.AUTH_TENANT_ID_KEY)
+	}
+	if requested == nil || *requested == "" || *requested == own {
+		return pgtype.Text{String: own, Valid: own != ""}, nil
+	}
+	if !auth.IsSuperAdmin(c) {
+		return pgtype.Text{}, errors.New("only a super admin can choose the reseller of an organization")
+	}
+	return pgtype.Text{String: *requested, Valid: true}, nil
+}
+
 // AddTenant implements api.ServerInterface.
 func (exh *TenantHandler) AddTenant(c *gin.Context) {
 	logger := util.GetLoggerFromCtx(c.Request.Context())
@@ -128,6 +145,12 @@ func (exh *TenantHandler) AddTenant(c *gin.Context) {
 	}
 
 	if helpers.AbortIfRefused(c, checkTenant(req.Name, req.Subdomain, repository.CoreTenant{})) {
+		return
+	}
+
+	resellerID, err := resellerOfNew(c, req.ResellerId)
+	if err != nil {
+		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
 		return
 	}
 
@@ -157,24 +180,6 @@ func (exh *TenantHandler) AddTenant(c *gin.Context) {
 		logger.Error().Msg("User not authenticated")
 		c.JSON(http.StatusBadRequest, "Need to be authenticated")
 		return
-	}
-
-	// If current user is a TENANT_IS_RESELLER of a reseller, set reseller_id
-	var resellerID pgtype.Text
-	claims, exists := c.Get(auth.AUTH_CLAIMS)
-	if exists {
-		claimsMap := claims.(map[string]interface{})
-		if claimsMap[auth.TENANT_IS_RESELLER] == true {
-			authTenantID := c.GetString(auth.AUTH_TENANT_ID_KEY)
-			if authTenantID != "" {
-				resellerID = pgtype.Text{String: authTenantID, Valid: true}
-			}
-		}
-	}
-
-	// Override with value from request if provided (e.g. by SUPER_ADMIN)
-	if req.ResellerId != nil {
-		resellerID = pgtype.Text{String: *req.ResellerId, Valid: true}
 	}
 
 	var isReseller bool

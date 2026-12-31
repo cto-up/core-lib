@@ -404,6 +404,25 @@ func (uh *SharedUserService) ReactivateUserInTenant(c *gin.Context, authClient a
 	if err := RefuseAgentUser(c, uh.store, userId); err != nil {
 		return err
 	}
+	// A removed member gave their seat back; an active one still holds theirs.
+	current, err := uh.store.GetSharedUserTenantMembership(c, repository.GetSharedUserTenantMembershipParams{
+		UserID: userId, TenantID: tenantId,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotTenantMember
+	}
+	if err != nil {
+		return err
+	}
+	if current.Status == "inactive" {
+		roles := make([]core.Role, len(current.Roles))
+		for i, r := range current.Roles {
+			roles[i] = core.Role(r)
+		}
+		if err := checkSeatGuard(c, tenantId, roles); err != nil {
+			return err
+		}
+	}
 	return pgx.BeginFunc(c, uh.store.ConnPool, func(tx pgx.Tx) error {
 		m, err := uh.store.Queries.WithTx(tx).ReactivateUserMembership(c, repository.ReactivateUserMembershipParams{
 			UserID: userId, TenantID: tenantId,

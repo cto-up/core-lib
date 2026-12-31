@@ -127,3 +127,67 @@ func TestNobodyChangesAPersonWhoOutranksThem_Integration(t *testing.T) {
 		}
 	}
 }
+
+// office#1491: an administrator's reset email goes to a member at their own
+// address, never to somebody who outranks them, and not again at once.
+func TestAnAdministratorsResetEmailIsChecked_Integration(t *testing.T) {
+	store := testutils.NewTestStore(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		_, err := store.ConnPool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(`INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id, is_reseller) VALUES ('r1', 'r1', 'r1', false, 'owner', true)`)
+	exec(`INSERT INTO core_tenants (tenant_id, name, subdomain, allow_password_sign_up, user_id, reseller_id) VALUES ('t1', 't1', 't1', false, 'owner', 'r1')`)
+	for id, roles := range map[string][]string{"super": {"SUPER_ADMIN"}, "user": {}, "outsider": {}} {
+		exec(`INSERT INTO core_users (id, email, profile, roles) VALUES ($1, $2, '{}', $3)`, id, id+"@example.com", roles)
+		if id != "outsider" {
+			exec(`INSERT INTO core_user_tenant_memberships (user_id, tenant_id, status, joined_at, roles) VALUES ($1, 't1', 'active', NOW(), '{USER}')`, id)
+		}
+	}
+	tenant, err := store.GetTenantByTenantID(t.Context(), "t1")
+	require.NoError(t, err)
+	users := access.NewSharedUserService(store, nil)
+	request := func(sessionTenant, email string, claims map[string]interface{}) (*gin.Context, *httptest.ResponseRecorder) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "http://t1.ctoup.localhost/", strings.NewReader(`{"email":"`+email+`"}`))
+		c.Set(auth.AUTH_TENANT_ID_KEY, sessionTenant)
+		c.Set(auth.AUTH_CLAIMS, claims)
+		return c, rec
+	}
+	admin := map[string]interface{}{string(core.CUSTOMERADMIN): true}
+	reseller := map[string]interface{}{string(core.CUSTOMERADMIN): true, auth.TENANT_IS_RESELLER: true}
+
+	// Neither handler has a provider: one that went on to send would panic.
+	for _, tc := range []struct {
+		name, target, email string
+		want                int
+		says                string
+	}{
+		{"another address than the member's", "user", "victim@example.com", http.StatusBadRequest, "Invalid email"},
+		{"somebody who is no member", "outsider", "outsider@example.com", http.StatusNotFound, "user not found"},
+		{"somebody who outranks them", "super", "super@example.com", http.StatusForbidden, "rights over this user"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, rec := request("r1", tc.email, reseller)
+			(&UserHandler{store: store, userService: users}).ResetPasswordRequestBySuperAdmin(c, tenant.ID, tc.target)
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.says)
+			c, rec = request("t1", tc.email, admin)
+			(&UserAdminHandler{userOps{store: store, userService: users}}).ResetPasswordRequestByAdmin(c, tc.target)
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.says)
+		})
+	}
+	t.Run("a member, then again at once", func(t *testing.T) {
+		c, rec := request("t1", "", admin)
+		user, ok := mayResetPassword(c, store, users, "t1", "user", "User@example.com")
+		require.True(t, ok, rec.Body.String())
+		require.Equal(t, "user@example.com", user.Email)
+		c, rec = request("t1", "", admin)
+		_, ok = mayResetPassword(c, store, users, "t1", "user", "user@example.com")
+		require.False(t, ok)
+		require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	})
+}

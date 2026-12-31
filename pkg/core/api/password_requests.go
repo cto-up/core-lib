@@ -1,13 +1,20 @@
 package core
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
+	"github.com/cto-up/core-lib/api/helpers"
+	core "github.com/cto-up/core-lib/api/openapi/core"
+	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 	"github.com/cto-up/core-lib/pkg/shared/mailer"
+	access "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 )
 
 // buildTenantURL constructs a URL for a specific tenant subdomain with proper port handling
@@ -69,6 +76,40 @@ func getWelcomeEmailURL(c *gin.Context, subdomains ...string) (string, error) {
 		subdomain = subdomains[0]
 	}
 	return buildTenantURL(c, "/signin?from=/", subdomain)
+}
+
+// mayResetPassword reports whether to send an administrator's reset email: to a
+// member of the tenant, at the member's own address, who does not outrank the
+// caller, and no more often than the public form (office#1491).
+func mayResetPassword(c *gin.Context, store *db.Store, users access.UserService, tenantID, userID, email string) (core.User, bool) {
+	user, err := users.GetUserByTenantIDByID(c, tenantID, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found"))
+		return user, false
+	}
+	if err != nil {
+		logCtxErr(c, err).Msg("Failed to get user by ID")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return user, false
+	}
+	if !strings.EqualFold(user.Email, email) {
+		c.JSON(http.StatusBadRequest, helpers.ErrorStringResponse("Invalid email"))
+		return user, false
+	}
+	if !refuseIfTargetOutranks(c, store, tenantID, userID) {
+		return user, false
+	}
+	allowed, err := claimPublicEmailSend(c, store, publicEmailPasswordReset, tenantID, strings.ToLower(user.Email))
+	if err != nil {
+		logCtxErr(c, err).Msg("Failed to check the password reset throttle")
+		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+		return user, false
+	}
+	if !allowed {
+		c.JSON(http.StatusTooManyRequests, helpers.ErrorStringResponse("a password reset email was sent to this person a moment ago: wait before sending another"))
+		return user, false
+	}
+	return user, true
 }
 
 func resetPasswordRequest(c *gin.Context, baseAuthClient auth.AuthClient, url, toEmail string) error {
