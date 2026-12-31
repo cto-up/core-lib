@@ -15,7 +15,6 @@ import (
 	sharedservice "github.com/cto-up/core-lib/pkg/shared/service"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
 )
 
 type TenantMembershipHandler struct {
@@ -273,26 +272,6 @@ func (h *TenantMembershipHandler) managedTenant(c *gin.Context) (string, bool) {
 	return tenantID, true
 }
 
-// mayActOnMember refuses a target who holds a role the caller could not grant.
-func (h *TenantMembershipHandler) mayActOnMember(c *gin.Context, tenantID, userID string) bool {
-	m, err := h.store.GetSharedUserTenantMembership(c, repository.GetSharedUserTenantMembershipParams{
-		UserID: userID, TenantID: tenantID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return true
-	}
-	if err != nil {
-		logCtxErr(c, err).Str("tenant_id", tenantID).Msg("Failed to read the member's roles")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-		return false
-	}
-	if err := auth.HasRightsForRoles(c, toRoles(m.Roles)); err != nil {
-		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
-		return false
-	}
-	return true
-}
-
 // maxMembersPage is the longest page of members or users.
 const maxMembersPage = 100
 
@@ -412,7 +391,7 @@ func (h *TenantMembershipHandler) UpdateMemberRole(c *gin.Context) {
 		return
 	}
 
-	if !h.mayActOnMember(c, tenantID, userID) {
+	if !refuseIfTargetOutranks(c, h.store, tenantID, userID) {
 		return
 	}
 	if err := h.membershipService.UpdateMemberRoles(c.Request.Context(), tenantID, userID, toRoles([]string{req.Role})); err != nil {
@@ -441,7 +420,7 @@ func (h *TenantMembershipHandler) RemoveMemberFromTenant(c *gin.Context) {
 		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("Cannot remove self from tenant"))
 		return
 	}
-	if !h.mayActOnMember(c, tenantID, userID) {
+	if !refuseIfTargetOutranks(c, h.store, tenantID, userID) {
 		return
 	}
 	if err := h.membershipService.RemoveMember(c.Request.Context(), tenantID, userID); err != nil {

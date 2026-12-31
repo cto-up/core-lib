@@ -199,7 +199,7 @@ func (uh *UserSuperAdminHandler) HardDeleteUserFromSuperAdmin(c *gin.Context, te
 	if !ok {
 		return
 	}
-	if !uh.refuseIfTargetOutranks(c, target.id, userid) {
+	if !refuseIfTargetOutranks(c, uh.store, target.id, userid) {
 		return
 	}
 

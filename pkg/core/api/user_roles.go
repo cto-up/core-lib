@@ -35,6 +35,9 @@ func (o *userOps) assignRole(c *gin.Context, scope TenantScope, userID string, r
 		return
 	}
 
+	if !refuseIfTargetOutranks(c, o.store, target.id, userID) {
+		return
+	}
 	client, ok := target.client(c)
 	if !ok {
 		return
@@ -52,6 +55,9 @@ func (o *userOps) unassignRole(c *gin.Context, scope TenantScope, userID string,
 
 	target, ok := resolve(c, scope)
 	if !ok {
+		return
+	}
+	if !refuseIfTargetOutranks(c, o.store, target.id, userID) {
 		return
 	}
 	client, ok := target.client(c)
@@ -84,7 +90,7 @@ func (o *userOps) updateUserStatus(c *gin.Context, scope TenantScope, userID str
 		return
 	}
 	if target.id == "" {
-		if !o.refuseIfPlatformAdmin(c, userID) {
+		if !refuseIfTargetOutranks(c, o.store, "", userID) {
 			return
 		}
 	} else if !o.mayActOnMember(c, target.id, userID, true) {

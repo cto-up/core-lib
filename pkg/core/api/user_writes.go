@@ -7,10 +7,12 @@ import (
 
 	"github.com/cto-up/core-lib/api/helpers"
 	core "github.com/cto-up/core-lib/api/openapi/core"
+	"github.com/cto-up/core-lib/pkg/core/db"
 	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/cto-up/core-lib/pkg/shared/auth"
 	"github.com/cto-up/core-lib/pkg/shared/util"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 )
 
 // The write and destructive operations, written once. See user_scope.go for
@@ -127,6 +129,9 @@ func (o *userOps) updateUser(c *gin.Context, scope TenantScope, userID string) {
 		c.JSON(http.StatusUnauthorized, helpers.ErrorResponse(err))
 		return
 	}
+	if !refuseIfTargetOutranks(c, o.store, target.id, userID) {
+		return
+	}
 
 	client, ok := target.client(c)
 	if !ok {
@@ -175,7 +180,7 @@ func (o *userOps) deleteUser(c *gin.Context, scope TenantScope, userID string) {
 		return
 	}
 
-	if !o.refuseIfTargetOutranks(c, target.id, userID) {
+	if !refuseIfTargetOutranks(c, o.store, target.id, userID) {
 		return
 	}
 	client, ok := target.client(c)
@@ -270,7 +275,7 @@ func (o *userOps) removeUserFromTenant(c *gin.Context, scope TenantScope, userID
 		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found in this tenant"))
 		return
 	}
-	if !o.refuseIfTargetOutranks(c, target.id, userID) {
+	if !refuseIfTargetOutranks(c, o.store, target.id, userID) {
 		return
 	}
 	client, ok := target.client(c)
@@ -310,31 +315,39 @@ func (o *userOps) requireAdminPrivileges(c *gin.Context, what string) bool {
 	return false
 }
 
-// refuseIfTargetOutranks reads the target's TENANT-SCOPED roles rather than
-// their global ones. A user with no membership has no roles here and is not
-// refused — the membership check, where one applies, is the operation's job.
-func (o *userOps) refuseIfTargetOutranks(c *gin.Context, tenantID, userID string) bool {
-	logger := util.GetLoggerFromCtx(c.Request.Context())
-
-	roles, err := o.store.GetUserTenantRoles(c, repository.GetUserTenantRolesParams{
-		UserID:   userID,
-		TenantID: tenantID,
-	})
+// refuseIfTargetOutranks reports whether to continue: nobody changes a person
+// who holds a role they could not grant, on the platform or in the tenant.
+// tenantID is "" on the platform's own address. Whether the person is a member
+// is the operation's to check.
+func refuseIfTargetOutranks(c *gin.Context, store *db.Store, tenantID, userID string) bool {
+	if auth.IsSuperAdmin(c) {
+		return true
+	}
+	user, err := store.GetSharedUserByID(c, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found"))
+		return false
+	}
 	if err != nil {
-		logger.Err(err).Msg("failed to get user roles")
+		logCtxErr(c, err).Msg("failed to get user")
 		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
 		return false
 	}
-	if len(roles) == 0 {
-		return true
+	roles := toRoles(user.Roles)
+	if tenantID != "" {
+		m, err := store.GetSharedUserTenantMembership(c, repository.GetSharedUserTenantMembershipParams{
+			UserID: userID, TenantID: tenantID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			logCtxErr(c, err).Msg("failed to get user roles")
+			c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
+			return false
+		}
+		roles = append(roles, toRoles(m.Roles)...)
 	}
-	target := make([]core.Role, len(roles))
-	for i, r := range roles {
-		target[i] = core.Role(r)
-	}
-	if err := auth.HasRightsForRoles(c, target); err != nil {
-		logger.Err(err).Msg("caller does not have rights over this user")
-		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
+	if err := auth.HasRightsForRoles(c, roles); err != nil {
+		logCtxErr(c, err).Msg("caller does not have rights over this user")
+		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("caller does not have rights over this user"))
 		return false
 	}
 	return true

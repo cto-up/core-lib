@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"net/http"
-	"slices"
 
 	"github.com/cto-up/core-lib/api/helpers"
 	"github.com/cto-up/core-lib/api/openapi/core"
@@ -76,13 +75,10 @@ func (o *userOps) mayActOnMember(c *gin.Context, tenantID, userID string, accoun
 		c.JSON(http.StatusNotFound, helpers.ErrorStringResponse("user not found in this tenant"))
 		return false
 	}
-	if !o.refuseIfTargetOutranks(c, tenantID, userID) {
+	if !refuseIfTargetOutranks(c, o.store, tenantID, userID) {
 		return false
 	}
 	if !o.refuseIfAgentUser(c, userID) {
-		return false
-	}
-	if !o.refuseIfPlatformAdmin(c, userID) {
 		return false
 	}
 
@@ -116,25 +112,6 @@ func (o *userOps) refuseIfAgentUser(c *gin.Context, userID string) bool {
 	}
 	c.JSON(membershipErrorStatus(err), helpers.ErrorResponse(err))
 	return false
-}
-
-// refuseIfPlatformAdmin reports whether to continue. Tenant roles say nothing
-// about a platform administrator.
-func (o *userOps) refuseIfPlatformAdmin(c *gin.Context, userID string) bool {
-	if auth.IsSuperAdmin(c) {
-		return true
-	}
-	user, err := o.store.GetSharedUserByID(c, userID)
-	if err != nil {
-		logCtxErr(c, err).Msg("failed to get user")
-		c.JSON(http.StatusInternalServerError, helpers.ErrorResponse(err))
-		return false
-	}
-	if slices.Contains(user.Roles, string(core.SUPERADMIN)) {
-		c.JSON(http.StatusForbidden, helpers.ErrorStringResponse("caller does not have rights over this user"))
-		return false
-	}
-	return true
 }
 
 func (o *userOps) lifecycle() *service.MembershipLifecycleService {
@@ -266,8 +243,7 @@ func (o *userOps) scheduleMemberAccountDeletion(c *gin.Context, scope TenantScop
 }
 
 // eraseRemovedMember has its own guards: memberInScope admits active members
-// only, and this acts on removed ones. The rank check reads the removed row's
-// roles, since erasing is at least as strong as removing.
+// only, and this acts on removed ones.
 func (o *userOps) eraseRemovedMember(c *gin.Context, scope TenantScope, userID string) {
 	if !o.refuseSelf(c, userID, "Use your own Organizations page for your own data") {
 		return
@@ -299,18 +275,10 @@ func (o *userOps) eraseRemovedMember(c *gin.Context, scope TenantScope, userID s
 		c.JSON(http.StatusConflict, core.MemberActionRefusal{Reason: core.MemberStillActive, Message: msgStillActive})
 		return
 	}
-	roles := make([]core.Role, len(m.Roles))
-	for i, r := range m.Roles {
-		roles[i] = core.Role(r)
-	}
-	if err := auth.HasRightsForRoles(c, roles); err != nil {
-		c.JSON(http.StatusForbidden, helpers.ErrorResponse(err))
+	if !refuseIfTargetOutranks(c, o.store, target.id, userID) {
 		return
 	}
 	if !o.refuseIfAgentUser(c, userID) {
-		return
-	}
-	if !o.refuseIfPlatformAdmin(c, userID) {
 		return
 	}
 

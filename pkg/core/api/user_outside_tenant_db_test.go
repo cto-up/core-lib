@@ -113,8 +113,9 @@ func TestAdminActsOnlyOnTheirOwnMembers_Integration(t *testing.T) {
 	}
 	assert.Equal(t, "{USER}", text(`SELECT roles::text FROM core_user_tenant_memberships WHERE tenant_id = 't1' AND user_id = $1`, "gone"))
 
-	t.Run("an edit keeps the platform roles", func(t *testing.T) {
-		code, _ := edit("platform", "platform")
+	t.Run("an edit by a super admin keeps the platform roles", func(t *testing.T) {
+		code, _ := call(core.SUPERADMIN, `{"id":"platform","name":"New","email":"platform@example.com","roles":["USER"]}`,
+			func(c *gin.Context, s TenantScope) { ops.updateUser(c, s, "platform") })
 		assert.Equal(t, http.StatusNoContent, code)
 		assert.Equal(t, "{SUPER_ADMIN}", text(`SELECT COALESCE(roles::text, 'NULL') FROM core_users WHERE id = $1`, "platform"))
 	})
