@@ -59,6 +59,11 @@ type AuthenticatedUser struct {
 	SessionEndsAt     time.Time              `json:"-"` // Set by SignInRules when the session has an end of its own
 }
 
+// GaveSecondFactor is what a tenant that requires a second factor accepts.
+func (au *AuthenticatedUser) GaveSecondFactor() bool {
+	return au.AAL == "aal2" || au.SecondFactorAtIdP
+}
+
 func (au *AuthenticatedUser) GetClaimsArray() []string {
 	customClaims := util.FilterMapToArray(au.Claims, util.UppercaseOnly)
 	return customClaims

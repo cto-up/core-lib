@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
@@ -16,8 +17,28 @@ import (
 )
 
 type settingsOf struct {
-	values map[string]string
-	err    error
+	values   map[string]string
+	err      error
+	member   repository.CoreUserTenantMembership
+	platform []string
+	rolesErr error
+}
+
+func (s settingsOf) GetSharedUserTenantMembership(_ context.Context, arg repository.GetSharedUserTenantMembershipParams) (repository.CoreUserTenantMembership, error) {
+	if s.rolesErr != nil {
+		return repository.CoreUserTenantMembership{}, s.rolesErr
+	}
+	if arg.TenantID != "t1" || arg.UserID != "u1" || s.member.Status == "" {
+		return repository.CoreUserTenantMembership{}, pgx.ErrNoRows
+	}
+	return s.member, nil
+}
+
+func (s settingsOf) GetSharedUserByID(_ context.Context, id string) (repository.CoreUser, error) {
+	if id != "u1" {
+		return repository.CoreUser{}, pgx.ErrNoRows
+	}
+	return repository.CoreUser{ID: id, Roles: s.platform}, nil
 }
 
 func (s settingsOf) ListTenantConfigValues(_ context.Context, arg repository.ListTenantConfigValuesParams) ([]repository.ListTenantConfigValuesRow, error) {
@@ -118,6 +139,43 @@ func TestATenantRequiresASecondFactor(t *testing.T) {
 				require.Equal(t, tc.code, code, "%s: %s", door, body)
 				require.Contains(t, body, tc.body, door)
 			}
+		})
+	}
+}
+
+// office#1472: an app over MCP is no session, so its door asks for the person.
+func TestASecondFactorIsRequiredOfAPerson(t *testing.T) {
+	t.Cleanup(func() { secondFactorSettings.Store(nil) })
+	everyone := map[string]string{SettingMFARequired: "true"}
+	admins := map[string]string{SettingMFARequired: "false", SettingMFARequiredForAdmins: "true"}
+	in := func(role, status string) repository.CoreUserTenantMembership {
+		return repository.CoreUserTenantMembership{Roles: []string{role}, Status: status}
+	}
+	for name, tc := range map[string]struct {
+		settings settingsOf
+		tenant   string
+		want     bool
+		fails    bool
+	}{
+		"everyone: a member":                  {settings: settingsOf{values: everyone, member: in("USER", "active")}, want: true},
+		"everyone: their other organization":  {settings: settingsOf{values: everyone}, tenant: "t2"},
+		"admins: a member":                    {settings: settingsOf{values: admins, member: in("USER", "active")}},
+		"admins: who administers it":          {settings: settingsOf{values: admins, member: in("CUSTOMER_ADMIN", "active")}, want: true},
+		"admins: who used to administer it":   {settings: settingsOf{values: admins, member: in("CUSTOMER_ADMIN", "inactive")}},
+		"admins: a super admin, not a member": {settings: settingsOf{values: admins, platform: []string{"SUPER_ADMIN"}}, want: true},
+		"neither":                             {settings: settingsOf{member: in("CUSTOMER_ADMIN", "active")}},
+		"the setting cannot be read":          {settings: settingsOf{err: errors.New("down")}, fails: true},
+		"the roles cannot be read":            {settings: settingsOf{values: admins, rolesErr: errors.New("down")}, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			SetSecondFactorSettings(tc.settings)
+			tenant := tc.tenant
+			if tenant == "" {
+				tenant = "t1"
+			}
+			required, err := SecondFactorRequiredOf(t.Context(), tenant, "u1")
+			require.Equal(t, tc.fails, err != nil)
+			require.Equal(t, tc.want, required)
 		})
 	}
 }

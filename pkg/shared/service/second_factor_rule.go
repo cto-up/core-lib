@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
@@ -28,13 +31,15 @@ func IsSecondFactorSetting(name string) bool {
 }
 
 type tenantSettings interface {
+	membershipReader
 	ListTenantConfigValues(ctx context.Context, arg repository.ListTenantConfigValuesParams) ([]repository.ListTenantConfigValuesRow, error)
+	GetSharedUserByID(ctx context.Context, id string) (repository.CoreUser, error)
 }
 
 var secondFactorSettings atomic.Pointer[tenantSettings]
 
-// SetSecondFactorSettings is where the session middlewares read a tenant's
-// second-factor settings. Without it they require none.
+// SetSecondFactorSettings is where a tenant's second-factor settings are read.
+// Without it none is required.
 func SetSecondFactorSettings(s tenantSettings) { secondFactorSettings.Store(&s) }
 
 // What someone who must still add a second factor can reach: who they are,
@@ -52,7 +57,7 @@ var openWithoutSecondFactor = map[string]bool{
 func admitSecondFactor(c *gin.Context, provider auth.AuthProvider, user *auth.AuthenticatedUser) bool {
 	settings := secondFactorSettings.Load()
 	tenantID := c.GetString(auth.AUTH_TENANT_ID_KEY)
-	if settings == nil || tenantID == "" || user.AAL == "aal2" || user.SecondFactorAtIdP {
+	if settings == nil || tenantID == "" || user.GaveSecondFactor() {
 		return true
 	}
 	reader, ok := provider.(auth.SecondFactorReader)
@@ -63,7 +68,9 @@ func admitSecondFactor(c *gin.Context, provider auth.AuthProvider, user *auth.Au
 	if strings.HasPrefix(path, "/api/v1/mfa/") || (c.Request.Method == http.MethodGet && openWithoutSecondFactor[path]) {
 		return true
 	}
-	required, err := secondFactorRequired(c.Request.Context(), *settings, tenantID, user.Claims)
+	required, err := secondFactorRequired(c.Request.Context(), *settings, tenantID, func() (bool, error) {
+		return administers(user.Claims), nil
+	})
 	if err == nil && !required {
 		return true
 	}
@@ -86,19 +93,56 @@ func admitSecondFactor(c *gin.Context, provider auth.AuthProvider, user *auth.Au
 	return false
 }
 
-func secondFactorRequired(ctx context.Context, settings tenantSettings, tenantID string, claims map[string]interface{}) (bool, error) {
+// SecondFactorRequiredOf says whether tenantID asks userID for a second factor,
+// with the roles they hold now. It is for a door that no session middleware
+// guards, such as an app over MCP. An error is not "not required".
+func SecondFactorRequiredOf(ctx context.Context, tenantID, userID string) (bool, error) {
+	settings := secondFactorSettings.Load()
+	if settings == nil {
+		return false, nil
+	}
+	return secondFactorRequired(ctx, *settings, tenantID, func() (bool, error) {
+		return administersNow(ctx, *settings, tenantID, userID)
+	})
+}
+
+func secondFactorRequired(ctx context.Context, settings tenantSettings, tenantID string, administers func() (bool, error)) (bool, error) {
 	rows, err := settings.ListTenantConfigValues(ctx, repository.ListTenantConfigValuesParams{
 		TenantID: tenantID, Names: []string{SettingMFARequired, SettingMFARequiredForAdmins},
 	})
 	if err != nil {
 		return false, fmt.Errorf("read the second-factor settings: %w", err)
 	}
+	forAdmins := false
 	for _, row := range rows {
-		if isOn(row.Value.String) && (row.Name == SettingMFARequired || administers(claims)) {
+		if !isOn(row.Value.String) {
+			continue
+		}
+		if row.Name == SettingMFARequired {
 			return true, nil
 		}
+		forAdmins = true
 	}
-	return false, nil
+	if !forAdmins {
+		return false, nil
+	}
+	return administers()
+}
+
+func administersNow(ctx context.Context, settings tenantSettings, tenantID, userID string) (bool, error) {
+	roles, _, err := MembershipRoleResolver(settings)(ctx, tenantID, userID)
+	if err != nil {
+		return false, fmt.Errorf("read the member's roles: %w", err)
+	}
+	user, err := settings.GetSharedUserByID(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return false, fmt.Errorf("read the platform roles: %w", err)
+	}
+	claims := map[string]interface{}{}
+	for _, role := range append(slices.Clone(roles), user.Roles...) {
+		claims[role] = true
+	}
+	return administers(claims), nil
 }
 
 // isOn reads a value written before the settings took only true or false: one
