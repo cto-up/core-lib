@@ -33,6 +33,10 @@ func TestCORSTrustsOnlyTheDomainWithCredentials(t *testing.T) {
 	}{
 		{"a tenant subdomain", "404ville.com", "https://acme.404ville.com", "https://acme.404ville.com", true},
 		{"the apex", "404ville.com", "https://404ville.com", "https://404ville.com", true},
+		{"an organization named ext", "404ville.com", "https://ext.404ville.com", "https://ext.404ville.com", true},
+		{"a hosted extension (office#1478)", "404ville.com", "https://inbox.ext.404ville.com", "", false},
+		{"a hosted extension, deeper", "404ville.com", "https://a.INBOX.Ext.404ville.com", "", false},
+		{"a hosted extension in local dev", "ctoup.localhost:5173", "http://inbox.ext.ctoup.localhost:5173", "", false},
 		{"another site", "404ville.com", "https://evil.example", "", false},
 		{"a look-alike suffix", "404ville.com", "https://404ville.com.evil.example", "", false},
 		{"a look-alike prefix", "404ville.com", "https://evil404ville.com", "", false},

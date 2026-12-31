@@ -21,6 +21,8 @@ var nativeAppOrigins = map[string]bool{
 //
 //   - the domain and its subdomains: origin echoed, with credentials (the web
 //     app and every tenant, which use the session cookie);
+//   - a hosted extension, <prefix>.ext.<domain>: no CORS header. Its pages are
+//     not the product's, and a browser sends them the session cookie;
 //   - a native app's origin: echoed, without credentials;
 //   - anything else, or no Origin (a server or MCP client): no CORS header, so
 //     a browser on another site cannot read the response.
@@ -54,8 +56,8 @@ func CORS(domain, allowHeaders, exposeHeaders string) gin.HandlerFunc {
 	}
 }
 
-// originUnder reports whether origin is domain or one of its subdomains, over
-// https (or http for a local dev domain).
+// originUnder reports whether origin is domain or one of its subdomains, a
+// hosted extension excepted, over https (or http for a local dev domain).
 func originUnder(origin, domain string) bool {
 	if domain == "" {
 		return false
@@ -69,5 +71,5 @@ func originUnder(origin, domain string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Host)
-	return host == domain || strings.HasSuffix(host, "."+domain)
+	return host == domain || strings.HasSuffix(host, "."+domain) && !strings.HasSuffix(host, ".ext."+domain)
 }
