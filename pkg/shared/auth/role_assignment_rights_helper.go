@@ -117,13 +117,12 @@ func IsAllowedToManageTenant(c *gin.Context, tenant repository.CoreTenant) bool 
 	return false
 }
 
+// IsReseller reports whether the caller acts for a reseller: the CUSTOMER_ADMIN
+// of a reseller, or a super admin on its address. TENANT_IS_RESELLER alone says
+// only that the organization is one, and its plain members carry it too.
 func IsReseller(c *gin.Context) bool {
-	claims, exist := c.Get(AUTH_CLAIMS)
-	if !exist {
-		return false
-	}
-	isReseller := claims.((map[string]interface{}))[TENANT_IS_RESELLER] == true
-	return isReseller
+	claims, _ := c.Value(AUTH_CLAIMS).(map[string]interface{})
+	return claims[TENANT_IS_RESELLER] == true && (IsCustomerAdmin(c) || IsSuperAdmin(c))
 }
 
 // GetRoleLevel returns the privilege ranking of a role. Higher = more permissions.

@@ -23,3 +23,21 @@ func TestOnlyAnAdministratorWritesAgentUsers(t *testing.T) {
 		}
 	}
 }
+
+// office#1471: every /superadmin-api/v1/tenant… route, through the middleware.
+func TestOnlyAResellersAdministratorReachesItsCustomers(t *testing.T) {
+	for _, tc := range []struct {
+		role     string
+		reseller bool
+		want     int
+	}{
+		{"USER", true, 403}, {"CUSTOMER_ADMIN", true, 200}, {"SUPER_ADMIN", true, 200},
+		{"CUSTOMER_ADMIN", false, 403}, {"SUPER_ADMIN", false, 200},
+	} {
+		for _, path := range []string{"/superadmin-api/v1/tenants", "/superadmin-api/v1/tenants/x/users/y/status", "/superadmin-api/v1/tenant/x/features"} {
+			provider := sessionOf{user: &auth.AuthenticatedUser{UserID: "u1", Claims: map[string]interface{}{tc.role: true, auth.TENANT_IS_RESELLER: tc.reseller}}}
+			code, body := call(t, NewAuthMiddleware(provider, nil, nil).MiddlewareFunc(), "r", http.MethodGet, path)
+			require.Equal(t, tc.want, code, "%+v, %s: %s", tc, path, body)
+		}
+	}
+}

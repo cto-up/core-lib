@@ -316,11 +316,8 @@ func (am *AuthMiddleware) checkPermissions(c *gin.Context, user *auth.Authentica
 		if claims[string(core.SUPERADMIN)] == true {
 			return true
 		}
-		// Allow TENANT_IS_RESELLER if tenant is a reseller for tenant-related operations
-		if claims[string(auth.TENANT_IS_RESELLER)] == true {
-			if strings.HasPrefix(c.Request.URL.Path, "/superadmin-api/v1/tenant") {
-				return true
-			}
+		if auth.IsReseller(c) && strings.HasPrefix(c.Request.URL.Path, "/superadmin-api/v1/tenant") {
+			return true
 		}
 		c.JSON(http.StatusForbidden, gin.H{
 			"status":  http.StatusForbidden,

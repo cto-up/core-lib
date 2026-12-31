@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/cto-up/core-lib/api/openapi/core"
+	"github.com/cto-up/core-lib/pkg/core/db/repository"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,4 +71,30 @@ func TestHasRightsForRoleWithoutClaims(t *testing.T) {
 
 	require.Error(t, HasRightsForRole(c, core.CUSTOMERADMIN))
 	require.NoError(t, HasRightsForRole(c, core.USER))
+}
+
+// office#1471: the rights of a reseller are its CUSTOMER_ADMIN's, not every
+// member's.
+func TestOnlyAResellersAdministratorManagesItsCustomers(t *testing.T) {
+	ofReseller := repository.CoreTenant{ResellerID: pgtype.Text{String: "reseller", Valid: true}}
+	ofAnother := repository.CoreTenant{ResellerID: pgtype.Text{String: "another", Valid: true}}
+	for name, tc := range map[string]struct {
+		role                         core.Role
+		atReseller                   bool
+		reseller, customer, stranger bool
+	}{
+		"a member of the reseller":             {core.USER, true, false, false, false},
+		"its administrator":                    {core.CUSTOMERADMIN, true, true, true, false},
+		"a super admin on its address":         {core.SUPERADMIN, true, true, true, true},
+		"another organization's administrator": {core.CUSTOMERADMIN, false, false, false, false},
+		"a super admin elsewhere":              {core.SUPERADMIN, false, false, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := contextWithClaims(map[string]interface{}{string(tc.role): true, TENANT_IS_RESELLER: tc.atReseller})
+			c.Set(AUTH_TENANT_ID_KEY, "reseller")
+			require.Equal(t, tc.reseller, IsReseller(c))
+			require.Equal(t, tc.customer, IsAllowedToManageTenant(c, ofReseller))
+			require.Equal(t, tc.stranger, IsAllowedToManageTenant(c, ofAnother))
+		})
+	}
 }
